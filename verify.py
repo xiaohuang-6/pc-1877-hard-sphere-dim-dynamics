@@ -2,18 +2,22 @@
 """Pure-stdlib verifier for PC-1877 hard-sphere dimensional dynamics partial result.
 
 Checks:
-  1. data/manifest.json file list, compressed/uncompressed sizes, and SHA-256 digests.
-  2. Archived solve.cpp.gz forensic signatures (prep crunch, hat grid, Lees-Edwards dist).
+  1. data/manifest.json file list (10 files), compressed/uncompressed sizes, and SHA-256 digests.
+  2. Archived solve.cpp.gz and solve_fixed.cpp.gz forensic signatures (including make_lags(20000)).
   3. All 4 original shards (512 replicas): schema, NaN/Inf, bounds, Cauchy-Schwarz m4>=msd^2,
      minimum-image L/2 > 1.2, exact prep counts, and crunch-aging acceptance-jump diagnostics.
   4. verification_checks.json.gz: exact nbr-vs-brute parity, virial B2+B3 EOS (d=3..6),
      swap MC detailed balance, and Lees-Edwards corner check.
   5. orig_replay_audit.json.gz: exact-seed crunch over-pressure ratios and zero overlaps.
   6. fixed_equilibrated_prod.json.gz: 148/148 prepared, 0 overlaps, Cauchy-Schwarz, bounds,
-     two-window stationarity (37/37 state points), d=3 Carnahan-Starling Z check,
-     monotonic D_eff/D0 vs hat_phi, cross-dimensional iso-hat ordering, and crystallization gates.
-  7. Exact agreement with summary.json across all key tables and fits.
-  8. Eight fail-closed in-memory tamper tests perturbing real observables.
+     exact stored window end lag t=13,366 (26,732 total W1+W2), two-window stationarity (37/37),
+     status classification (25 relaxed / 8 slow / 4 metastable withdrawn), d=3 Carnahan-Starling
+     Z check, monotonic D_eff/D0 vs hat_phi, non-crystallizing iso-hat and matched-Z checks.
+  7. continuation_audit.json.gz: exact bit-for-bit W1/W2 parity against fixed_equilibrated_prod,
+     0 overlaps, confirmed crystallization at d=3 hat=1.500 and d=4 hat=1.580 (rep 1),
+     and directly measured tau_q(0.5) / eq_sweeps ratios vs summary.json.
+  8. Exact agreement with summary.json across key tables and ratios.
+  9. Ten fail-closed in-memory tamper tests perturbing real observables.
 """
 
 import copy
@@ -76,11 +80,13 @@ def load_all():
         replay = json.load(f)
     with gzip.open(os.path.join(DATA, "fixed_equilibrated_prod.json.gz"), "rt", encoding="utf-8") as f:
         prod = json.load(f)
+    with gzip.open(os.path.join(DATA, "continuation_audit.json.gz"), "rt", encoding="utf-8") as f:
+        cont = json.load(f)
     with gzip.open(os.path.join(DATA, "solve.cpp.gz"), "rt", encoding="utf-8") as f:
         solve_cpp = f.read()
     with gzip.open(os.path.join(DATA, "solve_fixed.cpp.gz"), "rt", encoding="utf-8") as f:
         solve_fixed_cpp = f.read()
-    return dman, summary, orig, vchk, replay, prod, solve_cpp, solve_fixed_cpp
+    return dman, summary, orig, vchk, replay, prod, cont, solve_cpp, solve_fixed_cpp
 
 
 def validate_manifest(dman: dict) -> None:
@@ -114,8 +120,16 @@ def validate_sources(solve_cpp: str, solve_fixed_cpp: str) -> None:
     for s in sigs:
         if s not in solve_cpp:
             raise ValueError(f"Missing expected signature in solve.cpp: {s}")
-    if "mc_fast" not in solve_fixed_cpp or "contact_gZ" not in solve_fixed_cpp:
+    if "mc_fast" not in solve_fixed_cpp or "contact_gZ" not in solve_fixed_cpp or "make_lags(20000)" not in solve_fixed_cpp:
         raise ValueError("Missing expected functions in solve_fixed.cpp")
+    # Verify make_lags(20000) terminates at 13,366
+    t = 1
+    lags = []
+    while t <= 20000:
+        lags.append(t)
+        t = 1 + int(1.55 * t)
+    if lags[-1] != 13366 or t != 20718:
+        raise ValueError(f"Unexpected make_lags(20000) endpoint: {lags[-1]}, next={t}")
 
 
 def validate_orig_shards(orig: list, summary: dict) -> dict:
@@ -238,6 +252,10 @@ def validate_replay(replay: dict) -> dict:
     return ratios
 
 
+def log_interp(x0: float, y0: float, x1: float, y1: float, x: float) -> float:
+    return math.exp(math.log(y0) + (x - x0) / (x1 - x0) * (math.log(y1) - math.log(y0)))
+
+
 def validate_prod(prod: dict, summary: dict) -> dict:
     reps = prod["replicas"]
     if len(reps) != 148:
@@ -262,8 +280,10 @@ def validate_prod(prod: dict, summary: dict) -> dict:
                     raise ValueError(f"Bounds violation in {wk} seed={r['seed']}")
                 if m4 + 1e-12 < msd * msd:
                     raise ValueError(f"Cauchy-Schwarz violation in {wk} seed={r['seed']}")
+            if r[wk][-1][0] != 13366:
+                raise ValueError(f"Unexpected stored window end lag {r[wk][-1][0]} != 13366 in {wk} seed={r['seed']}")
         if d == 3 and r["q6"] > 0.12:
-            raise ValueError(f"3D crystallization violation: q6={r['q6']}")
+            raise ValueError(f"3D short-window crystallization violation: q6={r['q6']}")
         groups.setdefault((d, r["N"], round(r["hat_phi"], 6)), []).append(r)
 
     if len(groups) != 37:
@@ -273,6 +293,9 @@ def validate_prod(prod: dict, summary: dict) -> dict:
     max_abs_dacc = 0.0
     max_abs_dZrel = 0.0
     max_abs_dMrel = 0.0
+    n_relaxed = 0
+    n_slow = 0
+    n_meta = 0
     for key, gs in sorted(groups.items()):
         d, N, hat = key
         phi = gs[0]["phi"]
@@ -304,6 +327,19 @@ def validate_prod(prod: dict, summary: dict) -> dict:
         srow = sum_map[key]
         if abs(mm - srow["msd_end"]) > 1e-6 or abs(Zm - srow["Z_mean"]) > 1e-6 or abs(DoD0 - srow["D_eff_over_D0"]) > 1e-6:
             raise ValueError(f"summary.json mismatch at {key}")
+        if srow["stored_window_sweeps"] != 13366:
+            raise ValueError(f"summary.json stored_window_sweeps mismatch at {key}")
+        if srow["status"] == "metastable_crystallizing_withdrawn":
+            n_meta += 1
+        elif srow["status"] == "slow_supercooled_tau_gt_window":
+            n_slow += 1
+        elif srow["status"] == "relaxed_liquid_eq_ge_3.67_tau_half":
+            n_relaxed += 1
+        else:
+            raise ValueError(f"Unknown status at {key}: {srow['status']}")
+
+    if (n_relaxed, n_slow, n_meta) != (25, 8, 4):
+        raise ValueError(f"Unexpected status counts: {(n_relaxed, n_slow, n_meta)}")
 
     # Monotonicity of D_eff/D0 vs hat_phi for large N in every dimension
     for d, N_use in [(3, 384), (4, 384), (5, 384), (6, 512)]:
@@ -312,22 +348,88 @@ def validate_prod(prod: dict, summary: dict) -> dict:
             if pts[i][1] >= pts[i - 1][1]:
                 raise ValueError(f"Non-monotonic D_eff/D0 in d={d}: {pts}")
 
-    # Cross-dimensional speedup at matched hat_phi ~ 1.49
-    d3 = sum_map[(3, 384, 1.5)]["D_eff_over_D0"]
+    # Cross-dimensional speedup excluding metastable d=3 hat=1.500 and d=4 hat=1.580
+    d3 = sum_map[(3, 384, 1.435)]["D_eff_over_D0"]
+    d4a = sum_map[(4, 384, 1.45)]["D_eff_over_D0"]
     d5 = sum_map[(5, 384, 1.48)]["D_eff_over_D0"]
     d6 = sum_map[(6, 512, 1.493)]["D_eff_over_D0"]
-    if not (d3 < d5 < d6):
-        raise ValueError(f"Expected D_eff(d=3)<D_eff(d=5)<D_eff(d=6) near hat~1.49, got {d3}, {d5}, {d6}")
+    if not (d3 < d4a < d5 < d6):
+        raise ValueError(f"Expected D_eff(d=3)<D_eff(d=4)<D_eff(d=5)<D_eff(d=6) across relaxed points, got {d3}, {d4a}, {d5}, {d6}")
+    raw_ratio = d6 / d3
+    d6_interp = log_interp(1.36, sum_map[(6, 512, 1.36)]["D_eff_over_D0"], 1.493, d6, 1.435)
+    interp_ratio = d6_interp / d3
+    iso = summary["iso_hat_comparison"]
+    if abs(raw_ratio - iso["raw_ratio_d6_1.493_over_d3_1.435"]) > 1e-5:
+        raise ValueError("raw_ratio mismatch vs summary.json")
+    if abs(interp_ratio - iso["log_linear_interp_at_hat_1.435"]["ratio_d6_over_d3_at_1.435"]) > 1e-5:
+        raise ValueError("interp_ratio mismatch vs summary.json")
+    if iso["withdrawn_ratio_d6_1.493_over_d3_1.500"] is not None:
+        raise ValueError("Old 7.96x ratio must remain withdrawn")
 
     return {
         "max_abs_dacc": max_abs_dacc,
         "max_abs_dZrel": max_abs_dZrel,
         "max_abs_dMrel": max_abs_dMrel,
-        "iso_hat_ratio_d6_d3": d6 / d3,
+        "n_relaxed": n_relaxed,
+        "n_slow": n_slow,
+        "n_meta": n_meta,
+        "raw_ratio_d6_d3": raw_ratio,
+        "interp_ratio_d6_d3_1435": interp_ratio,
     }
 
 
-def run_tamper_tests(orig, vchk, replay, prod, summary) -> int:
+def validate_cont(cont: dict, prod: dict, summary: dict) -> dict:
+    pmap = {r["seed"]: r for r in prod["replicas"]}
+    reps = cont["replicas"]
+    if len(reps) != 10:
+        raise ValueError(f"Expected 10 continuation replicas, got {len(reps)}")
+    smap = {r["seed"]: r for r in summary["continuation_audit"]}
+    max_parity_err = 0.0
+    cryst_flags = {}
+    for r in reps:
+        pr = pmap[r["seed"]]
+        for ck, pk in [
+            ("W1_acc", "W1_acc"),
+            ("W2_acc", "W2_acc"),
+            ("W1_Z", "W1_Z"),
+            ("W2_Z", "W2_Z"),
+            ("sk_over_N_w2", "sk_over_N"),
+            ("q6_w2", "q6"),
+        ]:
+            err = abs(r[ck] - pr[pk])
+            max_parity_err = max(max_parity_err, err)
+            if err > 0.0:
+                raise ValueError(f"Continuation parity mismatch seed={r['seed']} field={ck}: {r[ck]} vs {pr[pk]}")
+        if r["ov_w2"] != 0 or r["ov_end"] != 0 or r["min_r_end"] < 1.0:
+            raise ValueError(f"Overlap in continuation seed={r['seed']}")
+        q6_max = max(sn["q6"] for sn in r["snapshots"])
+        sk_max = max(sn["sk_over_N"] for sn in r["snapshots"])
+        sf = r["snapshots"][-1]
+        is_cryst = (r["d"] == 3 and q6_max > 0.5) or (r["d"] >= 4 and sk_max > 0.5)
+        sr = smap[r["seed"]]
+        if sr["crystallized"] != is_cryst:
+            raise ValueError(f"crystallized flag mismatch vs summary.json at seed={r['seed']}")
+        if abs((r["tau_q_half_meas"] or -1.0) - (sr["tau_q_half_meas"] or -1.0)) > 0.2:
+            raise ValueError(f"tau_q_half_meas mismatch vs summary.json at seed={r['seed']}")
+        cryst_flags[(r["d"], r["N"], round(r["hat_phi"], 3), r["rep"])] = (is_cryst, q6_max, sk_max, r["W2_Z"], sf["Z"])
+
+    # Require confirmed crystallization in archived continuations
+    d3_c = cryst_flags[(3, 384, 1.5, 0)]
+    d4_c = cryst_flags[(4, 192, 1.58, 1)]
+    if not (d3_c[0] and d3_c[4] < d3_c[3] - 4.0):
+        raise ValueError(f"Expected confirmed d=3 hat=1.500 crystallization, got {d3_c}")
+    if not (d4_c[0] and d4_c[4] < d4_c[3] - 10.0):
+        raise ValueError(f"Expected confirmed d=4 hat=1.580 rep=1 crystallization, got {d4_c}")
+
+    return {
+        "n_cont": len(reps),
+        "max_parity_err": max_parity_err,
+        "d3_150_q6_max": d3_c[1],
+        "d4_158_r1_sk_max": d4_c[2],
+    }
+
+
+def run_tamper_tests(orig, vchk, replay, prod, cont, summary) -> int:
     tests = []
 
     def expect_fail(name, fn):
@@ -341,47 +443,60 @@ def run_tamper_tests(orig, vchk, replay, prod, summary) -> int:
     def t1():
         o = copy.deepcopy(orig)
         row = o[0]["replicas"][0]["dynamics"][-1]
-        row[3] = 0.5 * (row[2] ** 2)  # break Cauchy-Schwarz m4 >= msd^2
+        row[3] = 0.5 * (row[2] ** 2)
         validate_orig_shards(o, summary)
 
     def t2():
         o = copy.deepcopy(orig)
-        o[1]["replicas"][0]["dynamics"][0][1] = 1.05  # acceptance > 1
+        o[1]["replicas"][0]["dynamics"][0][1] = 1.05
         validate_orig_shards(o, summary)
 
     def t3():
         v = copy.deepcopy(vchk)
-        v["nbr_vs_brute_parity"][0]["max_dx"] = 1e-4  # broken parity
+        v["nbr_vs_brute_parity"][0]["max_dx"] = 1e-4
         validate_vchk(v)
 
     def t4():
         v = copy.deepcopy(vchk)
-        v["low_density_virial"][1]["Z_mc"] += 0.5  # broken virial EOS
+        v["low_density_virial"][1]["Z_mc"] += 0.5
         validate_vchk(v)
 
     def t5():
         rp = copy.deepcopy(replay)
         for r in rp["replicas"]:
             if r["d"] == 5 and abs(r["hat_phi"] - 1.68) < 1e-4:
-                r["Z_start"] = r["snapshots"][-1]["Z"]  # hides crunch over-pressure
+                r["Z_start"] = r["snapshots"][-1]["Z"]
         validate_replay(rp)
 
     def t6():
         p = copy.deepcopy(prod)
-        p["replicas"][0]["ov"] = 1  # hard-sphere overlap
+        p["replicas"][0]["ov"] = 1
         validate_prod(p, summary)
 
     def t7():
         p = copy.deepcopy(prod)
         for r in p["replicas"]:
             if r["d"] == 4 and r["N"] == 384 and abs(r["hat_phi"] - 1.58) < 1e-4:
-                r["W2_acc"] += 0.05  # non-stationary drift
+                r["W2_acc"] += 0.05
         validate_prod(p, summary)
 
     def t8():
         p = copy.deepcopy(prod)
-        p["replicas"][0]["W1"][-1][2] *= 1.20  # corrupted MSD vs summary.json
+        p["replicas"][0]["W1"][-1][2] *= 1.20
         validate_prod(p, summary)
+
+    def t9():
+        p = copy.deepcopy(prod)
+        p["replicas"][0]["W1"][-1][0] = 20000
+        validate_prod(p, summary)
+
+    def t10():
+        c = copy.deepcopy(cont)
+        for r in c["replicas"]:
+            if r["d"] == 4 and r["N"] == 192 and abs(r["hat_phi"] - 1.58) < 1e-4 and r["rep"] == 1:
+                for sn in r["snapshots"]:
+                    sn["sk_over_N"] = 0.07
+        validate_cont(c, prod, summary)
 
     for name, fn in [
         ("orig_cauchy_schwarz", t1),
@@ -392,30 +507,35 @@ def run_tamper_tests(orig, vchk, replay, prod, summary) -> int:
         ("prod_hard_sphere_overlap", t6),
         ("prod_stationarity_drift", t7),
         ("prod_msd_summary_mismatch", t8),
+        ("prod_window_length_mismatch", t9),
+        ("cont_crystallization_hidden", t10),
     ]:
         expect_fail(name, fn)
     return len(tests)
 
 
 def main() -> int:
-    dman, summary, orig, vchk, replay, prod, solve_cpp, solve_fixed_cpp = load_all()
+    dman, summary, orig, vchk, replay, prod, cont, solve_cpp, solve_fixed_cpp = load_all()
     validate_manifest(dman)
     validate_sources(solve_cpp, solve_fixed_cpp)
     os_res = validate_orig_shards(orig, summary)
     validate_vchk(vchk)
     rp_res = validate_replay(replay)
     pr_res = validate_prod(prod, summary)
-    n_tamper = run_tamper_tests(orig, vchk, replay, prod, summary)
+    ct_res = validate_cont(cont, prod, summary)
+    n_tamper = run_tamper_tests(orig, vchk, replay, prod, cont, summary)
 
     print("PC-1877 VERIFICATION PASSED")
     print(f"manifest_files={len(dman['files'])}")
     print(f"orig_replicas={os_res['total_reps']} orig_prepared={os_res['total_prep']} min_half_L={os_res['min_half_L']:.6f}")
     print(f"orig_acc_jump_d4_1.625={os_res['jump_ratios']['d4_192_1.625']:.4f}x orig_acc_jump_d5_1.680={os_res['jump_ratios']['d5_192_1.680']:.4f}x")
     print(f"replay_Z_ratio_d4_1.580={rp_res['d4_hat1.580']:.4f}x replay_Z_ratio_d4_1.625={rp_res['d4_hat1.625']:.4f}x replay_Z_ratio_d5_1.680={rp_res['d5_hat1.680']:.4f}x")
-    print(f"prod_runs=148 prod_prepared=148 prod_overlaps=0 state_points=37 stationary=37")
+    print(f"prod_runs=148 prod_prepared=148 prod_overlaps=0 stored_window_sweeps=13366 state_points=37 stationary=37")
+    print(f"prod_status relaxed={pr_res['n_relaxed']} slow_gt_window={pr_res['n_slow']} metastable_withdrawn={pr_res['n_meta']}")
     print(f"prod_max_abs_dacc={pr_res['max_abs_dacc']:.6f} prod_max_abs_dZrel={pr_res['max_abs_dZrel']:.6f} prod_max_abs_dMrel={pr_res['max_abs_dMrel']:.6f}")
-    print(f"iso_hat_D_ratio_d6_over_d3={pr_res['iso_hat_ratio_d6_d3']:.4f}x")
-    print(f"tamper_tests_passed={n_tamper}/8")
+    print(f"relaxed_raw_D_ratio_d6_1.493_over_d3_1.435={pr_res['raw_ratio_d6_d3']:.4f}x relaxed_interp_D_ratio_at_1.435={pr_res['interp_ratio_d6_d3_1435']:.4f}x")
+    print(f"cont_replicas={ct_res['n_cont']} cont_max_parity_err={ct_res['max_parity_err']:.1e} d3_1.500_q6_max={ct_res['d3_150_q6_max']:.4f} d4_1.580_r1_sk_max={ct_res['d4_158_r1_sk_max']:.4f}")
+    print(f"tamper_tests_passed={n_tamper}/10")
     return 0
 
 

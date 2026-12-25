@@ -1,9 +1,11 @@
 PC-1877 VERIFICATION PASSED
-manifest_files=9
+manifest_files=10
 orig_replicas=512 orig_prepared=320 min_half_L=1.202844
 orig_acc_jump_d4_1.625=8.3172x orig_acc_jump_d5_1.680=10.4643x
 replay_Z_ratio_d4_1.580=2.3568x replay_Z_ratio_d4_1.625=2.2134x replay_Z_ratio_d5_1.680=3.2957x
-prod_runs=148 prod_prepared=148 prod_overlaps=0 state_points=37 stationary=37
+prod_runs=148 prod_prepared=148 prod_overlaps=0 stored_window_sweeps=13366 state_points=37 stationary=37
+prod_status relaxed=25 slow_gt_window=8 metastable_withdrawn=4
 prod_max_abs_dacc=0.012850 prod_max_abs_dZrel=0.060697 prod_max_abs_dMrel=0.145327
-iso_hat_D_ratio_d6_over_d3=7.9590x
-tamper_tests_passed=8/8
+relaxed_raw_D_ratio_d6_1.493_over_d3_1.435=2.6315x relaxed_interp_D_ratio_at_1.435=3.3548x
+cont_replicas=10 cont_max_parity_err=0.0e+00 d3_1.500_q6_max=0.8177 d4_1.580_r1_sk_max=0.8306
+tamper_tests_passed=10/10

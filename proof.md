@@ -4,7 +4,12 @@
 
 **PC-1877** (*Systematic finite-dimensional corrections to exact infinite-dimensional hard-sphere liquid dynamics*) asks for calculable finite-dimensional corrections to the exact $d \to \infty$ dynamical mean-field theory (DMFT) equations for equilibrium supercooled hard-sphere liquids, whose mean-field dynamical arrest lies at the rescaled packing fraction $\widehat{\varphi}_{\mathrm{d}} = 2^d \varphi_{\mathrm{d}} / d \simeq 4.807$ ([Maimbourg, Kurchan, and Zamponi 2016](https://arxiv.org/abs/1507.03421); [Manacorda, Schehr, and Zamponi 2020](https://arxiv.org/abs/2002.09216); [Charbonneau et al. 2017](https://arxiv.org/abs/1605.03008)).
 
-This repository provides a **partial result**: a complete forensic code-and-data audit of all 4 original production shards (512 replicas, $d = 3\text{–}6$), discovery and exact-seed proof of a severe quench-aging preparation artifact (plus a misplaced $d=6$ density grid), a verified fixed Monte Carlo solver (`data/solve_fixed.cpp.gz`), and a new stationarity-audited, overlap-free, crystal-checked dataset of 148 equilibrium hard-sphere trajectories across $d = 3\text{–}6$. It does **not** derive an analytic $1/d$ loop expansion for the memory kernel or determine asymptotic $t \to \infty$ arrest densities.
+This repository provides a **partial result**: a complete forensic code-and-data audit of all 4 original production shards (512 replicas, $d = 3\text{–}6$), discovery and exact-seed proof of a severe quench-aging preparation artifact (plus a misplaced $d=6$ density grid), a differentially verified fixed Monte Carlo solver (`data/solve_fixed.cpp.gz`), a new **two-window stationarity-audited, overlap-free** dataset of 148 hard-sphere trajectories across $d = 3\text{–}6$ (`data/fixed_equilibrated_prod.json.gz`, filename retained from initial archive), and an exact-seed **continuation audit** (`data/continuation_audit.json.gz`, 10 replicas, 240,000–260,000 further sweeps) confirming crystallization at the two densest points ($d=3, \widehat{\varphi}=1.500$ and $d=4, \widehat{\varphi}=1.580$) and directly measuring $\tau_{q=0.5}$ and $\tau_{q=1/e}$ on the slow supercooled points. It does **not** derive an analytic $1/d$ loop expansion for the memory kernel or determine asymptotic $t \to \infty$ arrest densities.
+
+> **Revision-1 status summary (addressing review on issue #7340):**
+> - The global label "equilibrated" is **withdrawn** for the densest points. Of the **37 state points (148 replicas)**: **25** (100 replicas) are relaxed liquids with $\tau_{q=0.5} \le 13{,}366$ measured directly inside each window and $\mathrm{eq}/\tau_{q=0.5} \in [3.67, 27.55]$; **8** (32 replicas) are slow non-crystallizing supercooled points with $q(13{,}366) \in [0.546, 0.770]$ (continuation relaxation times reported explicitly below); and **4** (16 replicas: $d=3, \widehat{\varphi}=1.500$ and $d=4, \widehat{\varphi}=1.580$, each at both $N=192, 384$) are **relabeled metastable / crystallizing** and **excluded** from all fits, the cross-dimensional speedup ratio (previous $7.96\times$ withdrawn), and the matched-pressure comparison.
+> - The stored production window length is corrected from $20{,}000$ to **$13{,}366$ sweeps per window** ($26{,}732$ total across $W_1 + W_2$).
+> - The standalone $d=4$ MCT fit ($\widehat{\varphi}_{\mathrm{d}} = 1.71$ at $\gamma=2.2$, $1.85$ free) is **withdrawn**, compared explicitly against all four $d=4$ values in Table II of [Charbonneau et al. 2022 (`arXiv:2111.13749`)](https://arxiv.org/abs/2111.13749), and explained. The $d=6$ benchmark $1.838$ ($1.8379(11)$) is correctly attributed to [Charbonneau et al. 2014 (`PNAS 111, 15025`)](https://pmc.ncbi.nlm.nih.gov/articles/PMC4210276/), while Charbonneau et al. 2022's own value is $1.829(5)$.
 
 ---
 
@@ -23,7 +28,7 @@ Every routine of the archived solver `solve.cpp` (byte-identical across the shar
 5. **Critical protocol defect #1 — Quench-aging preparation (`prep`, lines 164–168):**
    `b.set(phi+0.002); b.descend(24000); b.set(phi); b.eval();` compresses a random cloud to $\varphi + 0.002$, performs harmonic soft-core descent, decompresses by only $\Delta\varphi = 0.002$ (radial gap $\Delta r/r \approx 0.002/(d\varphi) \sim 10^{-3}$), and applies only $5000$ short fixed-step MC sweeps (`h = 0.0002, 0.001, 0.005, 0.02, 0.04`). For dense states in $d = 4, 5, 6$, this leaves the system jammed/over-compressed at $2\times\text{–}3.3\times$ the equilibrium contact pressure. Subsequent dynamics at $t \in [1, 58352]$ then undergo an irreversible **quench-relaxation avalanche** (superdiffusive MSD slope $b = 1.4\text{–}2.5$, $4\times\text{–}21\times$ jump in acceptance rate, non-monotonic effective $D(t)/D_0$) that mimics cage escape in raw MSD curves.
 6. **Critical protocol defect #2 — Misplaced $d=6$ density grid (line 154):**
-   `hat = 1.12 + 0.28*(d-3) + 0.045*((idx/2)%8)` places $d = 6$ at $\widehat{\varphi} \in [1.960, 2.275]$ ($\varphi \in [0.18375, 0.21328]$), lying **entirely above** the literature dynamical crossover $\widehat{\varphi}_{\mathrm{d}}(d=6) \approx 1.838$ ([Charbonneau et al. 2022, Table II](https://arxiv.org/abs/2111.13749)) and extending past $\varphi_{\mathrm{MRJ}}(d=6) \approx 0.20$ ([Skoge et al. 2006](https://arxiv.org/abs/cond-mat/0608362)). Consequently $122/128$ replicas fail `prep()` ($0/112$ prepare for $\widehat{\varphi} \ge 2.005$), and the 6 survivors are completely frozen.
+   `hat = 1.12 + 0.28*(d-3) + 0.045*((idx/2)%8)` places $d = 6$ at $\widehat{\varphi} \in [1.960, 2.275]$ ($\varphi \in [0.18375, 0.21328]$), lying **entirely above** the literature dynamical crossover estimates in Table II of [Charbonneau et al. 2022 (`arXiv:2111.13749`)](https://arxiv.org/abs/2111.13749): $\widehat{\varphi}_{\mathrm{d}}(d=6) = 1.829(5)$ (Charbonneau et al. 2022), $1.8379(11)$ ([Charbonneau et al. 2014](https://pmc.ncbi.nlm.nih.gov/articles/PMC4210276/)), and $1.83(5)$ ([Charbonneau et al. 2011](https://journals.aps.org/prl/abstract/10.1103/PhysRevLett.107.185702)), and extending past $\varphi_{\mathrm{MRJ}}(d=6) \approx 0.20$ ([Skoge et al. 2006](https://arxiv.org/abs/cond-mat/0608362)). Consequently $122/128$ replicas fail `prep()` ($0/112$ prepare for $\widehat{\varphi} \ge 2.005$), and the 6 survivors are completely frozen.
 
 ---
 
@@ -73,63 +78,108 @@ Note on $S_{\max}/N$: in a disordered fluid of $N$ particles, $S(\mathbf{k}) \si
 
 ---
 
-## 5. Fixed Equilibrated Production Dataset (`data/fixed_equilibrated_prod.json.gz`)
+## 5. Fixed Stationarity-Audited Dataset (`data/fixed_equilibrated_prod.json.gz`) & Continuation Audit (`data/continuation_audit.json.gz`)
 
-To restore equilibrium while preserving the exact `solve.cpp` MC clock ($\Delta = 0.12/d$, so free-particle diffusivity obeys $2 d D_0 = d\Delta^2/12 = 0.0012/d$), `solve_fixed.cpp` runs adaptive-extension equilibration (20,000–120,000 sweeps until $|\Delta\mathrm{acc}| < 0.015$ and $|\Delta Z|/Z < 0.08$) followed by **two consecutive equal production windows** $W_1, W_2$ of $T_{\mathrm{prod}} = 20{,}000$ sweeps each. We also reposition the $d = 6$ grid into the equilibrium supercooled liquid ($\widehat{\varphi} \in [1.200, 1.653]$).
+To reduce quench aging while preserving the exact `solve.cpp` MC clock ($\Delta = 0.12/d$, so free-particle diffusivity obeys $2 d D_0 = d\Delta^2/12 = 0.0012/d$), `solve_fixed.cpp` runs adaptive-extension equilibration (20,000–120,000 sweeps until $|\Delta\mathrm{acc}| < 0.015$ and $|\Delta Z|/Z < 0.08$) followed by **two consecutive equal production windows** $W_1, W_2$.
 
-- **148/148 replicas prepared** (vs 320/512 originally; 100% in $d = 6$ vs 4.7% originally).
-- **0 overlaps** across all 148 replicas.
-- **37/37 state points pass strict stationarity**: $\max|\Delta\mathrm{acc}| = 0.0129$, $\max|\Delta Z|/Z = 0.061$, $\max|\Delta\mathrm{MSD}|/\mathrm{MSD} = 0.145$.
-- **Crystal-free**: 3D $q_6 \le 0.08$ everywhere ($q_6 \le 0.05$ at $N=384$); high-$d$ $S_{\max}/N$ matches disordered-liquid Gumbel statistics. (Note: at $d=4, N=384$, the sampled cutoff $|\mathbf{m}|^2 \le 20$ ends near $k \approx 6.3\text{–}6.75$, slightly below/at the first peak $k^* \approx 7$, whereas $N=192$ samples past $k^*$ and gives $S_{\max}/N \in [0.06, 0.12]$ with identical $Z$ and $D_{\mathrm{eff}}$.)
+- **Window-length correction:** `solve_fixed.cpp` declares an unused `t_prod = 20000` variable and calls `make_lags(20000)` (`t = 1 + int(1.55 * t)` while `t <= 20000`), which generates 21 logarithmic lags ending at **`t = 13,366` sweeps** (next lag `20,718 > 20,000`). Every stored window $W_1, W_2$ across all 148 replicas therefore spans **$13{,}366$ sweeps** (**$26{,}732$ sweeps total** across $W_1 + W_2$), not $20{,}000$ / $40{,}000$. Both `data/solve_fixed.cpp.gz` and `data/fixed_equilibrated_prod.json.gz` are preserved unmodified to maintain archival SHA-256 provenance; `verify.py` now enforces `W[-1][0] == 13366`.
+- **Note on archived source comment:** `data/solve_fixed.cpp.gz` line 11 contains the comment `hat_phi_d(d=6) ~ 1.838`; as corrected below, $1.8379(11)$ is from Charbonneau et al. (2014) whereas Charbonneau et al. (2022)'s own value is $1.829(5)$.
+- **148/148 replicas prepared**, **0 overlaps**, **37/37 state points pass two-window stationarity** ($\max|\Delta\mathrm{acc}| = 0.0129$, $\max|\Delta Z|/Z = 0.061$, $\max|\Delta\mathrm{MSD}|/\mathrm{MSD} = 0.145$).
+- **Short-window crystallinity check** (insufficient on its own for metastable high densities, see continuation audit below): within the initial $\mathrm{eq} + 26{,}732$ sweeps, 3D $q_6 \le 0.078$ everywhere ($q_6 \le 0.047$ at $N=384$) and high-$d$ $S_{\max}/N$ matches disordered-liquid Gumbel statistics. (At $d=4, N=384$, the original cutoff $|\mathbf{m}|^2 \le 20$ ends near $k \approx 6.3\text{–}6.75$, slightly below $k^* \approx 7$; our continuation audit adds an extended cutoff $|\mathbf{m}|^2 \le 36$, `maxm=4`, 2400 samples for $d=4, N=384$.)
 - **3D Carnahan–Starling EOS check ($N=384$):** $Z_{\mathrm{MC}}$ matches $Z_{\mathrm{CS}} = (1+\varphi+\varphi^2-\varphi^3)/(1-\varphi)^3$ within $0.9\text{–}4.2\%$ across all five densities (e.g., $\varphi=0.4200$: $7.73\pm 0.13$ vs $7.80$; $\varphi=0.4706$: $10.60\pm 0.12$ vs $10.70$; $\varphi=0.5381$: $16.62\pm 0.10$ vs $16.97$; $\varphi=0.5625$: $20.51\pm 0.11$ vs $20.30$).
 - **Finite-size comparison ($N=192$ vs $384$ for $d=3,4,5$; $N=256$ vs $512$ for $d=6$):** across all 17 matched pairs, $\max|\Delta Z|/\sigma = 3.54$ and $\max|\Delta D_{\mathrm{eff}}|/\sigma = 2.37$.
 
-### Large-$N$ Equilibrated Summary ($N=384$ for $d=3\text{–}5$; $N=512$ for $d=6$)
+### Exact-Seed Continuation Audit (`data/continuation_audit.json.gz`)
 
-Here $D_{\mathrm{eff}}/D_0$ is the late-window slope $(\mathrm{MSD}(t_{\max})-\mathrm{MSD}(t_{\max-2})) / (2dD_0 \Delta t)$, $\alpha_2^* = \max_t [d\langle\Delta r^4\rangle/((d+2)\langle\Delta r^2\rangle^2) - 1]$, and $b_{\min}, b_{\mathrm{end}}$ are the minimum and final log-log slopes $d\ln\mathrm{MSD}/d\ln t$:
+Reproducing `solve_fixed.cpp` bit-for-bit ($\max|\Delta| = 0.0$ across `W1_acc`, `W2_acc`, `W1_Z`, `W2_Z`, `sk_over_N`, and `q6` for all 10 replicas) and continuing from the end of $W_2$ for $240{,}000\text{–}260{,}000$ further sweeps with zero overlaps throughout yields:
 
-| $d$ | $\widehat{\varphi}$ | $\varphi$ | $\mathrm{acc}$ | $Z \pm \mathrm{SE}$ | $D_{\mathrm{eff}}/D_0 \pm \mathrm{SE}$ | $b_{\min}$ | $b_{\mathrm{end}}$ | $\alpha_2^*$ | $q_{\mathrm{end}}$ |
-|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 3 | 1.120 | 0.4200 | 0.823 | $7.73 \pm 0.13$ | $0.2190 \pm 0.0060$ | 0.72 | 0.96 | 0.95 | 0.036 |
-| 3 | 1.255 | 0.4706 | 0.759 | $10.60 \pm 0.12$ | $0.1092 \pm 0.0052$ | 0.63 | 0.90 | 1.03 | 0.069 |
-| 3 | 1.345 | 0.5044 | 0.703 | $12.84 \pm 0.33$ | $0.0558 \pm 0.0040$ | 0.54 | 0.89 | 0.99 | 0.161 |
-| 3 | 1.435 | 0.5381 | 0.636 | $16.62 \pm 0.10$ | $0.0239 \pm 0.0014$ | 0.42 | 0.72 | 1.34 | 0.419 |
-| 3 | 1.500 | 0.5625 | 0.567 | $20.51 \pm 0.11$ | $0.0079 \pm 0.0014$ | 0.37 | 0.50 | 1.48 | 0.738 |
-| 4 | 1.200 | 0.3000 | 0.760 | $10.67 \pm 0.09$ | $0.1563 \pm 0.0055$ | 0.66 | 0.94 | 1.18 | 0.037 |
-| 4 | 1.350 | 0.3375 | 0.684 | $14.25 \pm 0.07$ | $0.0663 \pm 0.0035$ | 0.55 | 0.85 | 1.30 | 0.149 |
-| 4 | 1.450 | 0.3625 | 0.623 | $17.71 \pm 0.28$ | $0.0261 \pm 0.0018$ | 0.44 | 0.58 | 1.38 | 0.420 |
-| 4 | 1.535 | 0.3838 | 0.559 | $21.31 \pm 0.40$ | $0.0108 \pm 0.0016$ | 0.36 | 0.44 | 1.61 | 0.711 |
-| 4 | 1.580 | 0.3950 | 0.507 | $24.92 \pm 0.35$ | $0.0079 \pm 0.0008$ | 0.25 | 0.35 | 1.80 | 0.836 |
-| 5 | 1.200 | 0.1875 | 0.748 | $11.13 \pm 0.11$ | $0.1660 \pm 0.0039$ | 0.68 | 0.94 | 1.17 | 0.028 |
-| 5 | 1.350 | 0.2109 | 0.680 | $14.50 \pm 0.07$ | $0.0896 \pm 0.0031$ | 0.57 | 0.83 | 1.31 | 0.090 |
-| 5 | 1.480 | 0.2313 | 0.610 | $18.47 \pm 0.22$ | $0.0394 \pm 0.0015$ | 0.51 | 0.71 | 1.49 | 0.311 |
-| 5 | 1.560 | 0.2438 | 0.564 | $21.29 \pm 0.12$ | $0.0190 \pm 0.0015$ | 0.45 | 0.58 | 1.56 | 0.590 |
-| 5 | 1.620 | 0.2531 | 0.522 | $24.08 \pm 0.14$ | $0.0115 \pm 0.0013$ | 0.39 | 0.50 | 1.63 | 0.770 |
-| 6 | 1.200 | 0.1125 | 0.739 | $11.53 \pm 0.07$ | $0.1944 \pm 0.0044$ | 0.75 | 0.94 | 1.18 | 0.019 |
-| 6 | 1.360 | 0.1275 | 0.676 | $14.83 \pm 0.08$ | $0.1096 \pm 0.0045$ | 0.67 | 0.85 | 1.30 | 0.069 |
-| 6 | 1.493 | 0.1400 | 0.619 | $17.97 \pm 0.07$ | $0.0628 \pm 0.0014$ | 0.58 | 0.74 | 1.40 | 0.199 |
-| 6 | 1.580 | 0.1481 | 0.579 | $20.06 \pm 0.15$ | $0.0341 \pm 0.0022$ | 0.51 | 0.66 | 1.59 | 0.430 |
-| 6 | 1.653 | 0.1550 | 0.537 | $22.85 \pm 0.07$ | $0.0185 \pm 0.0013$ | 0.44 | 0.47 | 1.84 | 0.643 |
+| $d$ | $N$ | $\widehat{\varphi}$ | rep | $\mathrm{eq}$ | cont. | $Z_{W_2} \to Z_{\mathrm{end}}$ (min) | $q_6$: $W_2 \to \mathrm{end}$ (max) | $S_{\max}/N$: $W_2 \to \mathrm{end}$ (max) | $\tau_{q=0.5}$ (meas) | $\mathrm{eq}/\tau_{q=0.5}$ | $\tau_{q=1/e}$ (meas) | Verdict |
+|---:|---:|---:|---:|---:|---:|---|---|---|---:|---:|---:|---|
+| 3 | 384 | 1.435 | 0 | 50,000 | 260,000 | $16.07 \to 15.26$ (14.96) | $0.000 \to 0.003$ (0.008) | $0.001 \to 0.000$ (0.001) | 8,066 | **6.20** | 12,471 | Relaxed, steady |
+| 3 | 384 | **1.500** | 0 | 40,000 | 240,000 | $20.58 \to 14.53$ (13.15) | $0.044 \to \mathbf{0.760}$ (**0.818**) | $0.000 \to 0.001$ (0.001) | 35,186 | 1.14 | 51,646 | **Crystallized — withdrawn** |
+| 4 | 384 | 1.535 | 0 | 60,000 | 260,000 | $20.93 \to 22.31$ (19.22) | — | $0.078^* \to 0.037^*$ ($0.087^*$) | 38,467 | 1.56 | 44,111 | Steady; short eq ($\sim 1.6\tau_{0.5}$) |
+| 4 | 192 | **1.580** | 0 | 70,000 | 260,000 | $24.78 \to 22.94$ (20.80) | — | $0.075 \to 0.066$ (0.105) | 55,893 | 1.25 | 70,033 | Steady (rep 0) |
+| 4 | 192 | **1.580** | 1 | 60,000 | 260,000 | $24.05 \to \mathbf{11.29}$ (11.29) | — | $0.072 \to \mathbf{0.819}$ (**0.831**) | 40,590 | 1.48 | 52,055 | **Crystallized — withdrawn** |
+| 4 | 192 | **1.580** | 2 | 60,000 | 260,000 | $24.78 \to 22.46$ (22.20) | — | $0.066 \to 0.149$ (0.149) | 75,798 | 0.79 | 83,744 | Steady (rep 2) |
+| 4 | 384 | **1.580** | 0 | 60,000 | 260,000 | $24.71 \to 23.72$ (20.43) | — | $0.060^* \to 0.037^*$ ($0.088^*$) | 51,346 | 1.17 | 93,383 | Withdrawn w/ $d=4, 1.580$ |
+| 5 | 384 | 1.560 | 0 | 60,000 | 260,000 | $21.09 \to 20.66$ (19.26) | — | $0.030 \to 0.035$ (0.049) | 14,637 | **4.10** | 19,338 | Relaxed, steady |
+| 5 | 384 | 1.620 | 0 | 60,000 | 260,000 | $23.62 \to 20.28$ (20.28) | — | $0.026 \to 0.028$ (0.053) | 51,577 | 1.16 | 65,097 | Steady; marginal eq ($\sim 1.2\tau_{0.5}$) |
+| 6 | 512 | 1.653 | 0 | 60,000 | 260,000 | $22.67 \to 21.31$ (21.31) | — | $0.027 \to 0.021$ (0.027) | 15,601 | **3.85** | 26,627 | Steady; $\mathrm{eq} \approx 3.9\tau_{0.5}$ |
 
-### Key Physics Observations & Literature Comparison
+$^*$ Extended cutoff $|\mathbf{m}|^2 \le 36$, `maxm=4`, 2400 samples for $d=4, N=384$ so $k$ spans past the first peak $k^* \approx 7$.
 
-1. **Speedup at matched scaled packing fraction ($\widehat{\varphi} \approx 1.49$):**
-   $D_{\mathrm{eff}}/D_0$ increases roughly $8\times$ from $d=3$ to $d=6$: $0.0079(14)$ ($d=3, \widehat{\varphi}=1.500$) $\to$ $0.0261(18)$ / $0.0108(16)$ ($d=4, \widehat{\varphi}=1.450/1.535$) $\to$ $0.0394(15)$ ($d=5, \widehat{\varphi}=1.480$) $\to$ $0.0628(14)$ ($d=6, \widehat{\varphi}=1.493$).
-2. **Shift at matched pressure ($Z \approx 20.1\text{–}21.3$):**
-   Arrest shifts monotonically upward in $\widehat{\varphi}$: $\widehat{\varphi} = 1.500$ ($d=3, D_{\mathrm{eff}}/D_0=0.0079$) $\to$ $1.535$ ($d=4, 0.0108$) $\to$ $1.560$ ($d=5, 0.0190$) $\to$ $1.580$ ($d=6, 0.0341$).
-3. **Exploratory power-law MCT fits $D_{\mathrm{eff}}/D_0 = A(\widehat{\varphi}_{\mathrm{d}} - \widehat{\varphi})^\gamma$:**
-   Because $b_{\mathrm{end}} = 0.35\text{–}0.50$ at the highest density of each dimension (short-window pre-asymptotic upper bound on $D$), these fits are strictly exploratory:
-   - $d=3$: $\widehat{\varphi}_{\mathrm{d}} \approx 1.60$ (free $\gamma=2.1$, rms log $=0.023$); $1.61$ ($\gamma=2.2$).
-   - $d=4$: $\widehat{\varphi}_{\mathrm{d}} \approx 1.85$ (free $\gamma=3.5$, poorly constrained, rms log $=0.085$); $1.71$ ($\gamma=2.2$).
-   - $d=5$: $\widehat{\varphi}_{\mathrm{d}} \approx 1.86$ (free $\gamma=2.7$, rms log $=0.044$); $1.79$ ($\gamma=2.2$) — slightly above the literature value $\widehat{\varphi}_{\mathrm{d}} = 1.706$ ([Charbonneau et al. 2022, Table II](https://arxiv.org/abs/2111.13749)), as expected when $D_{\mathrm{eff}}(t_{\max})$ is still an upper bound on asymptotic $D$.
-   - $d=6$: $\widehat{\varphi}_{\mathrm{d}} \approx 1.82$ (free $\gamma=1.8$, rms log $=0.023$); $1.89$ ($\gamma=2.2$) — brackets the literature value $\widehat{\varphi}_{\mathrm{d}} = 1.838$ ([Charbonneau et al. 2022, Table II](https://arxiv.org/abs/2111.13749)).
-   - All four finite-dimensional estimates lie below $40\%$ of the exact $d \to \infty$ DMFT arrest value $\widehat{\varphi}_{\mathrm{d}}(\infty) \simeq 4.807$ ([Maimbourg, Kurchan, and Zamponi 2016](https://arxiv.org/abs/1507.03421); [Manacorda, Schehr, and Zamponi 2020](https://arxiv.org/abs/2002.09216)).
+Key takeaways:
+- Our exact-seed continuations **independently reproduce** the reviewer's finding: monodisperse $d=3, \widehat{\varphi}=1.500$ ($\varphi=0.5625 > \varphi_m \approx 0.545$, [Finken et al. 2002](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.65.016108)) nucleates by $t=60{,}000$ ($q_6: 0.044 \to 0.760$, peak $0.818$; $Z: 20.58 \to 14.53$; `acc`: $0.563 \to 0.665$), and $d=4, \widehat{\varphi}=1.580$ ($N=192$, rep 1; $\varphi=0.3950 > \varphi_f \approx 0.308$) nucleates between $t=60{,}000$ and $80{,}000$ ($S_{\max}/N: 0.072 \to 0.819$, peak $0.831$; $Z: 24.05 \to 11.29$; `acc`: $0.521 \to 0.710$). Both points (at $N=192$ and $N=384$, 4 state points / 16 replicas) are **withdrawn from all equilibrated claims, ratios, and fits**.
+- At $d=5, \widehat{\varphi}=1.620$ ($N=384$, rep 0), $S_{\max}/N$ stayed disordered ($\le 0.053$) and $Z$ remained in $[20.28, 24.46]$; directly measured $\tau_{q=0.5} = 51{,}577$ gives $\mathrm{eq}/\tau_{q=0.5} = 1.16$ ($\tau_{q=1/e} = 65{,}097$, $\mathrm{eq}/\tau_{q=1/e} = 0.92$), compared with the replica-averaged KWW estimate $\tau_{q=0.5}^{\mathrm{KWW}} \approx 29{,}480$ ($\mathrm{eq}/\tau_{q=0.5}^{\mathrm{KWW}} \approx 2.04$). Thus it is **not** deeply equilibrated and is flagged as marginal.
+- At $d=6, \widehat{\varphi}=1.653$ ($N=512$, rep 0), $S_{\max}/N$ stayed disordered ($\le 0.027$) and $Z$ remained in $[21.31, 24.92]$; directly measured $\tau_{q=0.5} = 15{,}601$ gives $\mathrm{eq}/\tau_{q=0.5} = 3.85$ ($\tau_{q=1/e} = 26{,}627$, $\mathrm{eq}/\tau_{q=1/e} = 2.25$), consistent with the replica-averaged KWW estimate $\tau_{q=0.5}^{\mathrm{KWW}} \approx 17{,}631$ ($\mathrm{eq}/\tau_{q=0.5}^{\mathrm{KWW}} \approx 3.40$).
+- At $d=4, \widehat{\varphi}=1.535$ ($N=384$, rep 0), $S_{\max}/N$ (extended) stayed disordered ($\le 0.087$), with $\tau_{q=0.5} = 38{,}467$ ($\mathrm{eq}/\tau_{q=0.5} = 1.56$, KWW $26{,}053$, ratio $2.30$); at $d=5, \widehat{\varphi}=1.560$ ($N=384$, rep 0), $\tau_{q=0.5} = 14{,}637$ ($\mathrm{eq}/\tau_{q=0.5} = 4.10$, KWW $15{,}063$, ratio $3.98$).
+
+### Large-$N$ Summary ($N=384$ for $d=3\text{–}5$; $N=512$ for $d=6$; stored window $t_{\max} = 13{,}366$)
+
+Here $D_{\mathrm{eff}}/D_0$ is the late-window slope $(\mathrm{MSD}(t_{\max})-\mathrm{MSD}(t_{\max-2})) / (2dD_0 \Delta t)$, $\alpha_2^* = \max_t [d\langle\Delta r^4\rangle/((d+2)\langle\Delta r^2\rangle^2) - 1]$, $b_{\min}, b_{\mathrm{end}}$ are the minimum and final log-log slopes $d\ln\mathrm{MSD}/d\ln t$, and $\tau_{q=0.5}$ is the directly measured mean-$q(t)$ half-life (or `>13,366`, with KWW extrapolation in parentheses):
+
+| $d$ | $\widehat{\varphi}$ | $\varphi$ | $\mathrm{acc}$ | $Z \pm \mathrm{SE}$ | $D_{\mathrm{eff}}/D_0 \pm \mathrm{SE}$ | $b_{\min}$ | $b_{\mathrm{end}}$ | $q_{\mathrm{end}}$ | $\mathrm{eq}/\tau_{q=0.5}$ | Status |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 3 | 1.120 | 0.4200 | 0.823 | $7.73 \pm 0.13$ | $0.2190 \pm 0.0060$ | 0.72 | 0.96 | 0.036 | 27.55 | Relaxed |
+| 3 | 1.255 | 0.4706 | 0.759 | $10.60 \pm 0.12$ | $0.1092 \pm 0.0052$ | 0.63 | 0.90 | 0.069 | 14.11 | Relaxed |
+| 3 | 1.345 | 0.5044 | 0.703 | $12.84 \pm 0.33$ | $0.0558 \pm 0.0040$ | 0.54 | 0.89 | 0.161 | 12.74 | Relaxed |
+| 3 | 1.435 | 0.5381 | 0.636 | $16.62 \pm 0.10$ | $0.0239 \pm 0.0014$ | 0.42 | 0.72 | 0.419 | 4.15 | Relaxed |
+| 3 | **1.500** | 0.5625 | 0.567 | $20.51 \pm 0.11$ | $0.0079 \pm 0.0014$ | 0.37 | 0.50 | 0.738 | 1.14$^\dagger$ (KWW 1.17) | **Metastable (crystallizes)** |
+| 4 | 1.200 | 0.3000 | 0.760 | $10.67 \pm 0.09$ | $0.1563 \pm 0.0055$ | 0.66 | 0.94 | 0.037 | 15.09 | Relaxed |
+| 4 | 1.350 | 0.3375 | 0.684 | $14.25 \pm 0.07$ | $0.0663 \pm 0.0035$ | 0.55 | 0.85 | 0.149 | 8.72 | Relaxed |
+| 4 | 1.450 | 0.3625 | 0.623 | $17.71 \pm 0.28$ | $0.0261 \pm 0.0018$ | 0.44 | 0.58 | 0.420 | 3.67 | Relaxed |
+| 4 | 1.535 | 0.3838 | 0.559 | $21.31 \pm 0.40$ | $0.0108 \pm 0.0016$ | 0.36 | 0.44 | 0.711 | 1.56$^\dagger$ (KWW 2.30) | Slow, short eq |
+| 4 | **1.580** | 0.3950 | 0.507 | $24.92 \pm 0.35$ | $0.0079 \pm 0.0008$ | 0.25 | 0.35 | 0.836 | 1.17$^\dagger$ (KWW 1.47) | **Metastable (crystallizes)** |
+| 5 | 1.200 | 0.1875 | 0.748 | $11.13 \pm 0.11$ | $0.1660 \pm 0.0039$ | 0.68 | 0.94 | 0.028 | 16.40 | Relaxed |
+| 5 | 1.350 | 0.2109 | 0.680 | $14.50 \pm 0.07$ | $0.0896 \pm 0.0031$ | 0.57 | 0.83 | 0.090 | 9.42 | Relaxed |
+| 5 | 1.480 | 0.2313 | 0.610 | $18.47 \pm 0.22$ | $0.0394 \pm 0.0015$ | 0.51 | 0.71 | 0.311 | 3.93 | Relaxed |
+| 5 | 1.560 | 0.2438 | 0.564 | $21.29 \pm 0.12$ | $0.0190 \pm 0.0015$ | 0.45 | 0.58 | 0.590 | 4.10$^\dagger$ (KWW 3.98) | Slow, steady |
+| 5 | 1.620 | 0.2531 | 0.522 | $24.08 \pm 0.14$ | $0.0115 \pm 0.0013$ | 0.39 | 0.50 | 0.770 | 1.16$^\dagger$ (KWW 2.04) | Slow, marginal eq |
+| 6 | 1.200 | 0.1125 | 0.739 | $11.53 \pm 0.07$ | $0.1944 \pm 0.0044$ | 0.75 | 0.94 | 0.019 | 15.74 | Relaxed |
+| 6 | 1.360 | 0.1275 | 0.676 | $14.83 \pm 0.08$ | $0.1096 \pm 0.0045$ | 0.67 | 0.85 | 0.069 | 10.19 | Relaxed |
+| 6 | 1.493 | 0.1400 | 0.619 | $17.97 \pm 0.07$ | $0.0628 \pm 0.0014$ | 0.58 | 0.74 | 0.199 | 5.21 | Relaxed |
+| 6 | 1.580 | 0.1481 | 0.579 | $20.06 \pm 0.15$ | $0.0341 \pm 0.0022$ | 0.51 | 0.66 | 0.430 | 5.59 | Relaxed |
+| 6 | 1.653 | 0.1550 | 0.537 | $22.85 \pm 0.07$ | $0.0185 \pm 0.0013$ | 0.44 | 0.47 | 0.643 | 3.85$^\dagger$ (KWW 3.40) | Slow, steady |
+
+$^\dagger$ From the single-replica exact-seed continuation `rep=0` in `data/continuation_audit.json.gz` (all other `eq/tau_q_half` values are directly measured from the replica-averaged $W_1, W_2$ curves).
+
+### Key Physics Observations & Complete Table II Literature Comparison
+
+1. **Speedup across relaxed points (previous $7.96\times$ ratio withdrawn):**
+   Removing metastable $d=3, \widehat{\varphi}=1.500$ and $d=4, \widehat{\varphi}=1.580$, across the nearest relaxed points ($\mathrm{eq}/\tau_{q=0.5} \ge 3.67$, $q_{\mathrm{end}} \le 0.42$): $D_{\mathrm{eff}}/D_0$ increases **$2.63\times$** even as $\widehat{\varphi}$ *increases* from $1.435$ to $1.493$: $0.0239 \pm 0.0014$ ($d=3, \widehat{\varphi}=1.435$) $\to$ $0.0261 \pm 0.0018$ ($d=4, 1.450$) $\to$ $0.0394 \pm 0.0015$ ($d=5, 1.480$) $\to$ $0.0628 \pm 0.0014$ ($d=6, 1.493$). Log-linearly interpolating the relaxed brackets (`[1.35,1.45]`, `[1.35,1.48]`, `[1.36,1.493]`) to exact $\widehat{\varphi} = 1.435$ gives $0.0239$ ($d=3$, meas.) $\to$ $0.0301$ ($d=4$) $\to$ $0.0523$ ($d=5$) $\to$ $0.0800$ ($d=6$), a **$3.35\times$** speedup.
+2. **Shift at matched pressure $Z \approx 16.6\text{–}18.5$ (all 4 dimensions relaxed, replacing $Z \approx 20.1\text{–}21.3$):**
+   Across all four dimensions using only relaxed points ($q_{\mathrm{end}} \le 0.42$, $\mathrm{eq}/\tau_{q=0.5} \ge 3.67$): $d=3$ ($\widehat{\varphi}=1.435, Z=16.62\pm 0.10, D_{\mathrm{eff}}/D_0=0.0239\pm 0.0014$) $\to$ $d=4$ ($1.450, 17.71\pm 0.28, 0.0261\pm 0.0018$) $\to$ $d=5$ ($1.480, 18.47\pm 0.22, 0.0394\pm 0.0015$) $\to$ $d=6$ ($1.493, 17.97\pm 0.07, 0.0628\pm 0.0014$) — higher $d$ remains both faster and at higher $\widehat{\varphi}$ even at comparable or higher $Z$. (In $d=4\text{–}6$ alone, excluding metastable $d=3, 1.500$, the $Z \approx 20.1\text{–}21.3$ slice shows the same ordering: $d=4, 1.535$ [$21.31, 0.0108$, short eq] $\to$ $d=5, 1.560$ [$21.29, 0.0190$] $\to$ $d=6, 1.580$ [$20.06, 0.0341$].)
+3. **Complete Table II literature comparison (`arXiv:2111.13749`, LaTeX source verified):**
+   Values from Table II of [Charbonneau, Hu, Kundu, & Morse, *J. Chem. Phys.* 156, 134502 (2022) (`arXiv:2111.13749`)](https://arxiv.org/abs/2111.13749) (note publisher's note *J. Chem. Phys.* 156, 179902 (2022)):
+
+   | $d$ | $\widehat{\varphi}_{\mathrm{d}}$ | $\gamma$ | Original reference |
+   |---:|---|---|---|
+   | 4 | $1.624$ | $2.4(3)$ | [Charbonneau, Ikeda, van Meel, & Miyazaki, *Phys. Rev. E* 81, 040501 (2010)](https://journals.aps.org/pre/abstract/10.1103/PhysRevE.81.040501) |
+   | 4 | $1.60(2)$ | — | [Charbonneau, Ikeda, Parisi, & Zamponi, *Phys. Rev. Lett.* 107, 185702 (2011)](https://journals.aps.org/prl/abstract/10.1103/PhysRevLett.107.185702) |
+   | 4 | $1.6144(8)$ | $1.92(3)$ | [Charbonneau, Jin, Parisi, & Zamponi, *PNAS* 111, 15025 (2014)](https://pmc.ncbi.nlm.nih.gov/articles/PMC4210276/) |
+   | 4 | **$1.597(7)$** | **$1.70(11)$** | [Charbonneau, Hu, Kundu, & Morse, *J. Chem. Phys.* 156, 134502 (2022)](https://arxiv.org/abs/2111.13749) |
+   | 5 | $1.71(3)$ | — | [Charbonneau et al. (2011)](https://journals.aps.org/prl/abstract/10.1103/PhysRevLett.107.185702) |
+   | 5 | $1.7171(6)$ | $1.95(3)$ | [Charbonneau et al. (2014)](https://pmc.ncbi.nlm.nih.gov/articles/PMC4210276/) |
+   | 5 | **$1.706(7)$** | **$1.87(10)$** | [Charbonneau et al. (2022)](https://arxiv.org/abs/2111.13749) |
+   | 6 | $1.83(5)$ | — | [Charbonneau et al. (2011)](https://journals.aps.org/prl/abstract/10.1103/PhysRevLett.107.185702) |
+   | 6 | $1.8379(11)$ | $2.00(3)$ | [Charbonneau et al. (2014)](https://pmc.ncbi.nlm.nih.gov/articles/PMC4210276/) |
+   | 6 | **$1.829(5)$** | **$1.96(8)$** | [Charbonneau et al. (2022)](https://arxiv.org/abs/2111.13749) |
+
+   **Note on $d=6$ attribution:** the previously quoted $1.838$ is $1.8379(11)$ from Charbonneau et al. (2014), *not* the 2022 paper's own value, which is **$1.829(5)$**.
+
+4. **Exploratory power-law MCT fits $D_{\mathrm{eff}}/D_0 = A(\widehat{\varphi}_{\mathrm{d}} - \widehat{\varphi})^\gamma$ (metastable points removed; $d=4$ fit withdrawn):**
+   - **$d=3$ (4 relaxed points, $1.120\text{–}1.435$; metastable $1.500$ removed):** $\widehat{\varphi}_{\mathrm{d}} = 1.640$ (free $\gamma=2.40$, rms log $=0.013$); $1.615$ ($\gamma=2.2$, rms $=0.017$).
+   - **$d=4$ — WITHDRAWN:** Our original 5-point fit ($\widehat{\varphi}_{\mathrm{d}} = 1.71$ at $\gamma=2.2$, rms $=0.146$; $1.85$ free at the old $\gamma \le 3.5$ cap, rms $=0.085$) lay **above all four Table II values** ($1.597(7)$, $1.60(2)$, $1.6144(8)$, $1.624$). Two effects cause this overshoot: (i) at metastable $1.580$ ($b_{\mathrm{end}}=0.346, q_{\mathrm{end}}=0.836$) and short-eq $1.535$ ($b_{\mathrm{end}}=0.440, q_{\mathrm{end}}=0.711$), the $13{,}366$-sweep slope $D_{\mathrm{eff}}/D_0$ is strongly biased upward as a pre-asymptotic upper bound, bending the curve outward and inflating both $\widehat{\varphi}_{\mathrm{d}}$ and $\gamma$ (large rms log $= 0.146$); and (ii) fixing $\gamma = 2.2$ (near $d\to\infty$ $\gamma = 2.33786$) instead of the empirical $d=4$ exponent $\gamma = 1.70(11)$ pushes $\widehat{\varphi}_{\mathrm{d}}$ up by $\approx +0.06$. Removing metastable $1.580$ alone still leaves $1.535$ dominating: 4-point diagnostic gives $1.770$ (free $\gamma=3.05$, rms $=0.038$), $1.675$ ($\gamma=2.2$, rms $=0.063$), $1.625$ ($\gamma=1.70$, rms $=0.108$). Removing both $1.535$ and $1.580$ leaves only **3 relaxed points** ($1.200\text{–}1.450$, zero dof for a 3-parameter fit), so we **withdraw** any standalone $d=4$ crossover estimate (consistency check only: $\gamma=1.70$ gives $1.585$, rms $=0.007$; free gives $1.610, \gamma=1.90$, rms $=0.004$; $\gamma=2.2$ gives $1.650$, rms $=0.018$).
+   - **$d=5$ (4 points, $1.200\text{–}1.560$; marginal $1.620$ removed):** $\widehat{\varphi}_{\mathrm{d}} = 1.720$ (free $\gamma=1.85$, rms $=0.009$); $1.725$ ($\gamma=1.87$ from Table II, rms $=0.009$); $1.770$ ($\gamma=2.2$, rms $=0.021$) — closely aligned with Table II ($1.706(7)$, $1.71(3)$, $1.7171(6)$).
+   - **$d=6$ (5 points / 4 relaxed points $1.200\text{–}1.580$):** 5-point free $\widehat{\varphi}_{\mathrm{d}} = 1.838$ ($\gamma=1.90$, rms $=0.022$), $\gamma=1.96$ (Table II): $1.848$ (rms $=0.023$), $\gamma=2.2$: $1.888$ (rms $=0.033$); 4-point relaxed free: $1.795$ ($\gamma=1.70$, rms $=0.023$), $\gamma=1.96$: $1.850$ (rms $=0.026$), $\gamma=2.2$: $1.900$ (rms $=0.031$) — consistent with Table II ($1.829(5)$ in Charbonneau et al. 2022; $1.8379(11)$ in Charbonneau et al. 2014; $1.83(5)$ in Charbonneau et al. 2011).
+   - All finite-dimensional estimates remain below $40\%$ of the exact $d \to \infty$ DMFT arrest value $\widehat{\varphi}_{\mathrm{d}}(\infty) \simeq 4.807$ ([Maimbourg, Kurchan, and Zamponi 2016](https://arxiv.org/abs/1507.03421); [Manacorda, Schehr, and Zamponi 2020](https://arxiv.org/abs/2002.09216)).
 
 ---
 
 ## 6. Limitations (What Remains Open)
 
 1. This submission does **not** derive an analytic finite-$d$ loop expansion for the DMFT memory kernel or displacement equation, nor does it account analytically for activated hopping below $\widehat{\varphi}_{\mathrm{d}}(\infty)$.
-2. Production windows are $T_{\mathrm{prod}} = 20{,}000$ MC sweeps per origin ($40{,}000$ total per replica), so at the highest density of each dimension the log-log MSD slope has not yet returned to $1.0$ ($b_{\mathrm{end}} \in [0.35, 0.50]$); extracting true asymptotic $D/D_0$, $\tau_\alpha$, and precise $\widehat{\varphi}_{\mathrm{d}}(d)$ values requires event-driven MD or $10^6\text{–}10^7$ MC sweeps (and larger $N$ in $d=4\text{–}6$).
-3. The $d=4$ $N=384$ structure-factor check sampled $|\mathbf{m}|^2 \le 20$ ($k \lesssim 6.75$); extending the wavevector cutoff past $k^* \approx 7\text{–}8$ is recommended for future runs.
-4. For the sibling sheared family code `pc==11089`, fixing the oblique-lattice $n_1 = \pm 1$ corner images in `Box::dist` is recommended whenever $r \ge L/2$.
+2. Stored production windows end at **$t_{\max} = 13{,}366$ MC sweeps** per origin (**$26{,}732$ total** across $W_1 + W_2$), so at the slowest points $b_{\mathrm{end}} \in [0.44, 0.58]$ and $q_{\mathrm{end}} \in [0.55, 0.77]$; extracting true asymptotic $D/D_0$, $\tau_\alpha$, and precision $\widehat{\varphi}_{\mathrm{d}}(d)$ requires event-driven MD or $10^6\text{–}10^7$ MC sweeps (and larger $N$ in $d=4\text{–}6$, plus polydispersity to suppress crystallization at $d=3, \widehat{\varphi}\ge 1.50$ and $d=4, \widehat{\varphi}\ge 1.58$).
+3. The $d=4, N=384$ structure-factor check in `fixed_equilibrated_prod.json.gz` sampled $|\mathbf{m}|^2 \le 20$ ($k \lesssim 6.75$); the continuation audit extended this to $|\mathbf{m}|^2 \le 36$ for the two continued $d=4, N=384$ replicas.
+4. Only one replica each at $d=5, \widehat{\varphi}=1.620$ and $d=6, \widehat{\varphi}=1.653$ (and $d=4, 1.535$) was continued for 260,000 sweeps; rare nucleation at longer times cannot be ruled out for monodisperse hard spheres above $\varphi_f$.
+5. For the sibling sheared family code `pc==11089`, fixing the oblique-lattice $n_1 = \pm 1$ corner images in `Box::dist` is recommended whenever $r \ge L/2$.

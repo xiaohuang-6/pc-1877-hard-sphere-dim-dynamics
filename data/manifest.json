@@ -2,6 +2,14 @@
   "problem": "PC-1877",
   "files": [
     {
+      "file": "continuation_audit.json.gz",
+      "bytes": 7229,
+      "uncompressed_bytes": 52105,
+      "sha256": "d641f8f91cd49c315481f1d248cb0cf117926035275896e60a76d4106042a1ac",
+      "uncompressed_sha256": "82bdcdf75d1bce1b545e20c495d5a700e12cec3741dcf3f6b54f3abfd722fc19",
+      "description": "Exact-seed continuation audit (10 replicas, 240k-260k further sweeps) verifying d=3 hat=1.500 and d=4 hat=1.580 crystallization and measuring tau_q(0.5), tau_q(1/e) vs eq_sweeps"
+    },
+    {
       "file": "fixed_equilibrated_prod.json.gz",
       "bytes": 115877,
       "uncompressed_bytes": 345808,
