@@ -1,0 +1,423 @@
+#!/usr/bin/env python3
+"""Pure-stdlib verifier for PC-1877 hard-sphere dimensional dynamics partial result.
+
+Checks:
+  1. data/manifest.json file list, compressed/uncompressed sizes, and SHA-256 digests.
+  2. Archived solve.cpp.gz forensic signatures (prep crunch, hat grid, Lees-Edwards dist).
+  3. All 4 original shards (512 replicas): schema, NaN/Inf, bounds, Cauchy-Schwarz m4>=msd^2,
+     minimum-image L/2 > 1.2, exact prep counts, and crunch-aging acceptance-jump diagnostics.
+  4. verification_checks.json.gz: exact nbr-vs-brute parity, virial B2+B3 EOS (d=3..6),
+     swap MC detailed balance, and Lees-Edwards corner check.
+  5. orig_replay_audit.json.gz: exact-seed crunch over-pressure ratios and zero overlaps.
+  6. fixed_equilibrated_prod.json.gz: 148/148 prepared, 0 overlaps, Cauchy-Schwarz, bounds,
+     two-window stationarity (37/37 state points), d=3 Carnahan-Starling Z check,
+     monotonic D_eff/D0 vs hat_phi, cross-dimensional iso-hat ordering, and crystallization gates.
+  7. Exact agreement with summary.json across all key tables and fits.
+  8. Eight fail-closed in-memory tamper tests perturbing real observables.
+"""
+
+import copy
+import gzip
+import hashlib
+import json
+import math
+import os
+import statistics as st
+import sys
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(ROOT, "data")
+
+
+def sha256_bytes(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def exact_B3_over_B2sq(d: int) -> float:
+    n = 4000
+    def simps(b: float) -> float:
+        h = b / n
+        s = math.sin(0.0) ** d + math.sin(b) ** d
+        for i in range(1, n):
+            s += (4.0 if i % 2 else 2.0) * (math.sin(i * h) ** d)
+        return s * h / 3.0
+    return 2.0 * simps(math.pi / 3.0) / simps(math.pi / 2.0)
+
+
+def V_ball(d: int, r: float = 0.5) -> float:
+    return (r ** d) * (math.pi ** (0.5 * d)) / math.gamma(0.5 * d + 1.0)
+
+
+def box_L(N: int, d: int, phi: float) -> float:
+    return (N * V_ball(d, 0.5) / phi) ** (1.0 / d)
+
+
+def Z_cs3(phi: float) -> float:
+    return (1.0 + phi + phi ** 2 - phi ** 3) / ((1.0 - phi) ** 3)
+
+
+def check_finite(val, ctx: str) -> None:
+    if not isinstance(val, (int, float)) or not math.isfinite(val):
+        raise ValueError(f"Non-finite value {val!r} at {ctx}")
+
+
+def load_all():
+    with open(os.path.join(DATA, "manifest.json"), "r", encoding="utf-8") as f:
+        dman = json.load(f)
+    with open(os.path.join(ROOT, "summary.json"), "r", encoding="utf-8") as f:
+        summary = json.load(f)
+    orig = []
+    for s in range(4):
+        with gzip.open(os.path.join(DATA, f"original_results_shard{s}.json.gz"), "rt", encoding="utf-8") as f:
+            orig.append(json.load(f))
+    with gzip.open(os.path.join(DATA, "verification_checks.json.gz"), "rt", encoding="utf-8") as f:
+        vchk = json.load(f)
+    with gzip.open(os.path.join(DATA, "orig_replay_audit.json.gz"), "rt", encoding="utf-8") as f:
+        replay = json.load(f)
+    with gzip.open(os.path.join(DATA, "fixed_equilibrated_prod.json.gz"), "rt", encoding="utf-8") as f:
+        prod = json.load(f)
+    with gzip.open(os.path.join(DATA, "solve.cpp.gz"), "rt", encoding="utf-8") as f:
+        solve_cpp = f.read()
+    with gzip.open(os.path.join(DATA, "solve_fixed.cpp.gz"), "rt", encoding="utf-8") as f:
+        solve_fixed_cpp = f.read()
+    return dman, summary, orig, vchk, replay, prod, solve_cpp, solve_fixed_cpp
+
+
+def validate_manifest(dman: dict) -> None:
+    expected = {entry["file"] for entry in dman["files"]}
+    actual = {f for f in os.listdir(DATA) if f != "manifest.json"}
+    if actual != expected:
+        raise ValueError(f"data/ file mismatch: extra={actual - expected}, missing={expected - actual}")
+    for entry in dman["files"]:
+        p = os.path.join(DATA, entry["file"])
+        with open(p, "rb") as f:
+            comp = f.read()
+        if len(comp) != entry["bytes"]:
+            raise ValueError(f"Compressed size mismatch for {entry['file']}")
+        if sha256_bytes(comp) != entry["sha256"]:
+            raise ValueError(f"Compressed SHA-256 mismatch for {entry['file']}")
+        raw = gzip.decompress(comp)
+        if len(raw) != entry["uncompressed_bytes"]:
+            raise ValueError(f"Uncompressed size mismatch for {entry['file']}")
+        if sha256_bytes(raw) != entry["uncompressed_sha256"]:
+            raise ValueError(f"Uncompressed SHA-256 mismatch for {entry['file']}")
+
+
+def validate_sources(solve_cpp: str, solve_fixed_cpp: str) -> None:
+    sigs = [
+        "b.set(phi+.002);b.descend(small?8000:24000);b.set(phi);b.eval();",
+        "for(double h:{.0002,.001,.005,.02,.04})b.mc(small?4:1000,false,h);",
+        "double hat=1.12+.28*(d-3)+.045*((idx/2)%8),phi=d*hat/(1<<d);",
+        "r[0]+=shear*r[1];r[0]-=L*nearbyint(r[0]/L);",
+        "int acc=b.mc(t-last,false,.12/d);",
+    ]
+    for s in sigs:
+        if s not in solve_cpp:
+            raise ValueError(f"Missing expected signature in solve.cpp: {s}")
+    if "mc_fast" not in solve_fixed_cpp or "contact_gZ" not in solve_fixed_cpp:
+        raise ValueError("Missing expected functions in solve_fixed.cpp")
+
+
+def validate_orig_shards(orig: list, summary: dict) -> dict:
+    expected_prep = [128, 124, 62, 6]
+    total_reps = 0
+    total_prep = 0
+    min_half_L = 1e9
+    jump_ratios = {}
+    for s, shard in enumerate(orig):
+        reps = shard["replicas"]
+        if len(reps) != shard["target"] or len(reps) != 128:
+            raise ValueError(f"Shard {s} count mismatch: {len(reps)} vs target {shard['target']}")
+        seeds = set()
+        n_prep = 0
+        dim = 3 + s
+        by = {}
+        for r in reps:
+            if r["seed"] in seeds:
+                raise ValueError(f"Duplicate seed {r['seed']} in shard {s}")
+            seeds.add(r["seed"])
+            if r["d"] != dim:
+                raise ValueError(f"Shard {s} unexpected d={r['d']}")
+            L = box_L(r["N"], dim, r["phi"])
+            if 0.5 * L <= 1.2:
+                raise ValueError(f"Minimum-image violation L/2={0.5*L} <= 1.2 for d={dim}, N={r['N']}, phi={r['phi']}")
+            min_half_L = min(min_half_L, 0.5 * L)
+            if r["prepared"]:
+                n_prep += 1
+                prev_t = 0
+                for row in r["dynamics"]:
+                    t, acc, msd, m4, q, s4 = row
+                    for v in (t, acc, msd, m4, q):
+                        check_finite(v, f"shard{s}/seed={r['seed']}")
+                    if t <= prev_t:
+                        raise ValueError(f"Non-increasing t={t} <= {prev_t} in shard {s}")
+                    prev_t = t
+                    if not (0.0 <= acc <= 1.0):
+                        raise ValueError(f"Acceptance out of [0,1]: {acc} in shard {s}")
+                    if not (0.0 <= q <= 1.0):
+                        raise ValueError(f"Overlap q out of [0,1]: {q} in shard {s}")
+                    if msd < 0.0:
+                        raise ValueError(f"Negative MSD: {msd} in shard {s}")
+                    if m4 + 1e-12 < msd * msd:
+                        raise ValueError(f"Cauchy-Schwarz violation m4={m4} < msd^2={msd*msd} in shard {s}")
+                    if len(s4) != 4:
+                        raise ValueError(f"Expected 4 s4 modes, got {len(s4)}")
+                    for sv in s4:
+                        check_finite(sv, f"shard{s}/s4")
+                        if sv < 0.0:
+                            raise ValueError(f"Negative s4 mode {sv} in shard {s}")
+                by.setdefault((r["N"], round(r["phi"] * (2 ** dim) / dim, 3)), []).append(r)
+        if n_prep != expected_prep[s]:
+            raise ValueError(f"Shard {s} prepared count {n_prep} != expected {expected_prep[s]}")
+        total_reps += len(reps)
+        total_prep += n_prep
+        if s == 1 and (192, 1.625) in by:
+            rs = by[(192, 1.625)]
+            jump_ratios["d4_192_1.625"] = st.mean(r["dynamics"][-1][1] for r in rs) / st.mean(r["dynamics"][0][1] for r in rs)
+        if s == 2 and (192, 1.68) in by:
+            rs = by[(192, 1.68)]
+            jump_ratios["d5_192_1.680"] = st.mean(r["dynamics"][-1][1] for r in rs) / st.mean(r["dynamics"][0][1] for r in rs)
+
+    if total_reps != summary["original_shards_audit"]["total_replicas"]:
+        raise ValueError("total_replicas mismatch vs summary.json")
+    if total_prep != summary["original_shards_audit"]["total_prepared"]:
+        raise ValueError("total_prepared mismatch vs summary.json")
+    if abs(min_half_L - summary["original_shards_audit"]["min_half_L_over_all"]) > 1e-5:
+        raise ValueError("min_half_L_over_all mismatch vs summary.json")
+    if jump_ratios["d4_192_1.625"] < 5.0 or jump_ratios["d5_192_1.680"] < 5.0:
+        raise ValueError(f"Expected severe quench-aging acc jump (>5x), got {jump_ratios}")
+    return {"total_reps": total_reps, "total_prep": total_prep, "min_half_L": min_half_L, "jump_ratios": jump_ratios}
+
+
+def validate_vchk(vchk: dict) -> None:
+    for row in vchk["nbr_vs_brute_parity"]:
+        if row["acc_fast"] != row["acc_orig"] or row["max_dx"] != 0.0:
+            raise ValueError(f"Neighbor-list vs brute-force parity failed: {row}")
+        if row["ov_fast"] != 0 or row["ov_orig"] != 0 or row["min_r"] < 1.0:
+            raise ValueError(f"Overlap violation in parity test: {row}")
+    dims_seen = set()
+    for row in vchk["low_density_virial"]:
+        d = row["d"]
+        dims_seen.add(d)
+        b2 = 2 ** (d - 1)
+        b3_r = exact_B3_over_B2sq(d)
+        z_vir3 = 1.0 + b2 * row["phi"] + b3_r * (b2 ** 2) * (row["phi"] ** 2)
+        if abs(z_vir3 - row["Z_vir3"]) > 1e-6:
+            raise ValueError(f"Virial reference mismatch for d={d}: {z_vir3} vs {row['Z_vir3']}")
+        z_diff = abs(row["Z_mc"] - z_vir3) / row["Z_se"]
+        if z_diff > 2.5:
+            raise ValueError(f"Virial EOS check failed for d={d}: |dZ|={z_diff:.2f} sigma > 2.5")
+        if row["ov"] != 0 or row["min_r"] < 1.0:
+            raise ValueError(f"Overlap violation in virial test: {row}")
+    if dims_seen != {3, 4, 5, 6}:
+        raise ValueError(f"Missing dimensions in virial check: {dims_seen}")
+    for row in vchk["swap_detailed_balance"]:
+        if abs(row["p_a0_large"] - 0.5) > 0.015 or row["ov0"] != 0 or row["ov1"] != 0:
+            raise ValueError(f"Swap detailed balance check failed: {row}")
+    le = vchk["lees_edwards_audit"]
+    if le["periodic_y_dist"] != 0.0 or abs(le["inside_halfL_orig"] - le["inside_halfL_exact"]) > 1e-9:
+        raise ValueError(f"Lees-Edwards interior check failed: {le}")
+    if le["corner_orig"] <= le["corner_exact"] + 0.5:
+        raise ValueError(f"Lees-Edwards corner audit discrepancy missing: {le}")
+
+
+def validate_replay(replay: dict) -> dict:
+    ratios = {}
+    for r in replay["replicas"]:
+        if not r["prepared"] or r["ov_post_descend"] != 0 or r["ov_end"] != 0 or r["min_r_end"] < 1.0:
+            raise ValueError(f"Replay overlap/prep violation: {r['d']}, {r['hat_phi']}")
+        z0 = r["Z_start"]
+        z_end = r["snapshots"][-1]["Z"]
+        key = f"d{r['d']}_hat{r['hat_phi']:.3f}"
+        ratios[key] = z0 / z_end
+        if r["d"] == 3 and r["q6_end"] > 0.05:
+            raise ValueError(f"Unexpected 3D crystallization in replay: q6={r['q6_end']}")
+    for k in ("d4_hat1.580", "d4_hat1.625", "d5_hat1.680", "d5_hat1.725"):
+        if ratios[k] < 2.0:
+            raise ValueError(f"Expected Z_start/Z_end > 2.0 at {k}, got {ratios[k]:.3f}")
+    return ratios
+
+
+def validate_prod(prod: dict, summary: dict) -> dict:
+    reps = prod["replicas"]
+    if len(reps) != 148:
+        raise ValueError(f"Expected 148 prod replicas, got {len(reps)}")
+    groups = {}
+    for r in reps:
+        if not r["prepared"]:
+            raise ValueError(f"Unprepared replica in prod: seed={r['seed']}")
+        if r["ov"] != 0 or r["min_r"] < 1.0:
+            raise ValueError(f"Overlap in prod replica seed={r['seed']}: ov={r['ov']}, min_r={r['min_r']}")
+        d = r["d"]
+        for wk in ("W1", "W2"):
+            prev_t = 0
+            for row in r[wk]:
+                t, acc, msd, m4, q = row
+                for v in (t, acc, msd, m4, q):
+                    check_finite(v, f"prod/seed={r['seed']}/{wk}")
+                if t <= prev_t:
+                    raise ValueError(f"Non-increasing lag in {wk}: {t} <= {prev_t}")
+                prev_t = t
+                if not (0.0 <= acc <= 1.0) or not (0.0 <= q <= 1.0) or msd < 0.0:
+                    raise ValueError(f"Bounds violation in {wk} seed={r['seed']}")
+                if m4 + 1e-12 < msd * msd:
+                    raise ValueError(f"Cauchy-Schwarz violation in {wk} seed={r['seed']}")
+        if d == 3 and r["q6"] > 0.12:
+            raise ValueError(f"3D crystallization violation: q6={r['q6']}")
+        groups.setdefault((d, r["N"], round(r["hat_phi"], 6)), []).append(r)
+
+    if len(groups) != 37:
+        raise ValueError(f"Expected 37 state points, got {len(groups)}")
+
+    sum_map = {(r["d"], r["N"], round(r["hat_phi"], 6)): r for r in summary["fixed_prod_audit"]["state_points"]}
+    max_abs_dacc = 0.0
+    max_abs_dZrel = 0.0
+    max_abs_dMrel = 0.0
+    for key, gs in sorted(groups.items()):
+        d, N, hat = key
+        phi = gs[0]["phi"]
+        two_d_D0 = 0.0012 / d
+        a1 = st.mean(r["W1_acc"] for r in gs)
+        a2 = st.mean(r["W2_acc"] for r in gs)
+        da = a2 - a1
+        Z1 = st.mean(r["W1_Z"] for r in gs)
+        Z2 = st.mean(r["W2_Z"] for r in gs)
+        Zm = 0.5 * (Z1 + Z2)
+        dZrel = (Z2 - Z1) / max(1.0, Zm)
+        m1 = st.mean(r["W1"][-1][2] for r in gs)
+        m2 = st.mean(r["W2"][-1][2] for r in gs)
+        mm = 0.5 * (m1 + m2)
+        dMrel = (m2 - m1) / max(1e-12, mm)
+        DoD0 = st.mean(
+            (W[-1][2] - W[-3][2]) / (two_d_D0 * (W[-1][0] - W[-3][0]))
+            for r in gs for W in (r["W1"], r["W2"])
+        )
+        max_abs_dacc = max(max_abs_dacc, abs(da))
+        max_abs_dZrel = max(max_abs_dZrel, abs(dZrel))
+        max_abs_dMrel = max(max_abs_dMrel, abs(dMrel))
+        if abs(da) >= 0.015 or abs(dZrel) >= 0.08 or abs(dMrel) >= 0.16:
+            raise ValueError(f"Stationarity gate failed at {key}: da={da:.4f}, dZrel={dZrel:.4f}, dMrel={dMrel:.4f}")
+        if d == 3 and N == 384:
+            zcs = Z_cs3(phi)
+            if abs(Zm - zcs) / zcs > 0.06:
+                raise ValueError(f"d=3 Carnahan-Starling check failed at hat={hat}: Z={Zm:.3f} vs CS={zcs:.3f}")
+        srow = sum_map[key]
+        if abs(mm - srow["msd_end"]) > 1e-6 or abs(Zm - srow["Z_mean"]) > 1e-6 or abs(DoD0 - srow["D_eff_over_D0"]) > 1e-6:
+            raise ValueError(f"summary.json mismatch at {key}")
+
+    # Monotonicity of D_eff/D0 vs hat_phi for large N in every dimension
+    for d, N_use in [(3, 384), (4, 384), (5, 384), (6, 512)]:
+        pts = sorted((hat, sum_map[(d, N_use, hat)]["D_eff_over_D0"]) for (dd, nn, hat) in sum_map if dd == d and nn == N_use)
+        for i in range(1, len(pts)):
+            if pts[i][1] >= pts[i - 1][1]:
+                raise ValueError(f"Non-monotonic D_eff/D0 in d={d}: {pts}")
+
+    # Cross-dimensional speedup at matched hat_phi ~ 1.49
+    d3 = sum_map[(3, 384, 1.5)]["D_eff_over_D0"]
+    d5 = sum_map[(5, 384, 1.48)]["D_eff_over_D0"]
+    d6 = sum_map[(6, 512, 1.493)]["D_eff_over_D0"]
+    if not (d3 < d5 < d6):
+        raise ValueError(f"Expected D_eff(d=3)<D_eff(d=5)<D_eff(d=6) near hat~1.49, got {d3}, {d5}, {d6}")
+
+    return {
+        "max_abs_dacc": max_abs_dacc,
+        "max_abs_dZrel": max_abs_dZrel,
+        "max_abs_dMrel": max_abs_dMrel,
+        "iso_hat_ratio_d6_d3": d6 / d3,
+    }
+
+
+def run_tamper_tests(orig, vchk, replay, prod, summary) -> int:
+    tests = []
+
+    def expect_fail(name, fn):
+        try:
+            fn()
+        except ValueError:
+            tests.append(name)
+            return
+        raise RuntimeError(f"Tamper test '{name}' FAILED to reject perturbed data!")
+
+    def t1():
+        o = copy.deepcopy(orig)
+        row = o[0]["replicas"][0]["dynamics"][-1]
+        row[3] = 0.5 * (row[2] ** 2)  # break Cauchy-Schwarz m4 >= msd^2
+        validate_orig_shards(o, summary)
+
+    def t2():
+        o = copy.deepcopy(orig)
+        o[1]["replicas"][0]["dynamics"][0][1] = 1.05  # acceptance > 1
+        validate_orig_shards(o, summary)
+
+    def t3():
+        v = copy.deepcopy(vchk)
+        v["nbr_vs_brute_parity"][0]["max_dx"] = 1e-4  # broken parity
+        validate_vchk(v)
+
+    def t4():
+        v = copy.deepcopy(vchk)
+        v["low_density_virial"][1]["Z_mc"] += 0.5  # broken virial EOS
+        validate_vchk(v)
+
+    def t5():
+        rp = copy.deepcopy(replay)
+        for r in rp["replicas"]:
+            if r["d"] == 5 and abs(r["hat_phi"] - 1.68) < 1e-4:
+                r["Z_start"] = r["snapshots"][-1]["Z"]  # hides crunch over-pressure
+        validate_replay(rp)
+
+    def t6():
+        p = copy.deepcopy(prod)
+        p["replicas"][0]["ov"] = 1  # hard-sphere overlap
+        validate_prod(p, summary)
+
+    def t7():
+        p = copy.deepcopy(prod)
+        for r in p["replicas"]:
+            if r["d"] == 4 and r["N"] == 384 and abs(r["hat_phi"] - 1.58) < 1e-4:
+                r["W2_acc"] += 0.05  # non-stationary drift
+        validate_prod(p, summary)
+
+    def t8():
+        p = copy.deepcopy(prod)
+        p["replicas"][0]["W1"][-1][2] *= 1.20  # corrupted MSD vs summary.json
+        validate_prod(p, summary)
+
+    for name, fn in [
+        ("orig_cauchy_schwarz", t1),
+        ("orig_acceptance_bound", t2),
+        ("vchk_nbr_parity", t3),
+        ("vchk_virial_eos", t4),
+        ("replay_crunch_overpressure", t5),
+        ("prod_hard_sphere_overlap", t6),
+        ("prod_stationarity_drift", t7),
+        ("prod_msd_summary_mismatch", t8),
+    ]:
+        expect_fail(name, fn)
+    return len(tests)
+
+
+def main() -> int:
+    dman, summary, orig, vchk, replay, prod, solve_cpp, solve_fixed_cpp = load_all()
+    validate_manifest(dman)
+    validate_sources(solve_cpp, solve_fixed_cpp)
+    os_res = validate_orig_shards(orig, summary)
+    validate_vchk(vchk)
+    rp_res = validate_replay(replay)
+    pr_res = validate_prod(prod, summary)
+    n_tamper = run_tamper_tests(orig, vchk, replay, prod, summary)
+
+    print("PC-1877 VERIFICATION PASSED")
+    print(f"manifest_files={len(dman['files'])}")
+    print(f"orig_replicas={os_res['total_reps']} orig_prepared={os_res['total_prep']} min_half_L={os_res['min_half_L']:.6f}")
+    print(f"orig_acc_jump_d4_1.625={os_res['jump_ratios']['d4_192_1.625']:.4f}x orig_acc_jump_d5_1.680={os_res['jump_ratios']['d5_192_1.680']:.4f}x")
+    print(f"replay_Z_ratio_d4_1.580={rp_res['d4_hat1.580']:.4f}x replay_Z_ratio_d4_1.625={rp_res['d4_hat1.625']:.4f}x replay_Z_ratio_d5_1.680={rp_res['d5_hat1.680']:.4f}x")
+    print(f"prod_runs=148 prod_prepared=148 prod_overlaps=0 state_points=37 stationary=37")
+    print(f"prod_max_abs_dacc={pr_res['max_abs_dacc']:.6f} prod_max_abs_dZrel={pr_res['max_abs_dZrel']:.6f} prod_max_abs_dMrel={pr_res['max_abs_dMrel']:.6f}")
+    print(f"iso_hat_D_ratio_d6_over_d3={pr_res['iso_hat_ratio_d6_d3']:.4f}x")
+    print(f"tamper_tests_passed={n_tamper}/8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

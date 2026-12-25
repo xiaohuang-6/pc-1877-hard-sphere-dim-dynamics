@@ -1,0 +1,91 @@
+{
+  "problem": "PC-1877",
+  "repo": "pc-1877-hard-sphere-dim-dynamics",
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 4589,
+      "sha256": "da5cf70e561ca86f19ffd6e53a4d0214663ad41707a9c3c9e402d415671f3d9d"
+    },
+    {
+      "path": "check_output.txt",
+      "bytes": 480,
+      "sha256": "e045fb8f6ea1f68210e5e104c39b79cc1c6153406f2e322946861933129f7b14"
+    },
+    {
+      "path": "log.md",
+      "bytes": 2972,
+      "sha256": "e4f28acc0fca162e7a2fa40299cb3dc8b118c21267835529ed5bc19d907b017a"
+    },
+    {
+      "path": "proof.md",
+      "bytes": 17809,
+      "sha256": "2432235de9c162d0385c95b27f06cfc605d23ffd70f2fd5b6632a5ebb6bd59b2"
+    },
+    {
+      "path": "summary.json",
+      "bytes": 71520,
+      "sha256": "1538db4c48c0e48ac9b4bacd2adc3ba1b162c95746b24fae24e6de9cf69e421a"
+    },
+    {
+      "path": "verify.py",
+      "bytes": 19022,
+      "sha256": "4d22bf83247bc2a23f42e1afc655aa31f48a779e3d992fe29dfee605ab9d8ce8"
+    },
+    {
+      "path": "verify.sh",
+      "bytes": 77,
+      "sha256": "571b3ecae805574e58c8494d343541ee4f914040d1d48fddba1ee308b0b739b8"
+    },
+    {
+      "path": "data/fixed_equilibrated_prod.json.gz",
+      "bytes": 115877,
+      "sha256": "798d3f81030634640a9c948707598c7d360e9aa5a32ac2fecea4ef11d18d8da8"
+    },
+    {
+      "path": "data/manifest.json",
+      "bytes": 3683,
+      "sha256": "ba3efbf769687be88162b745fa2414828ed867041c4787f6b88795616d60a2c9"
+    },
+    {
+      "path": "data/orig_replay_audit.json.gz",
+      "bytes": 1193,
+      "sha256": "5f7428c80017d4a6d1d98b54b2f9a5e6bcfe5d2458d6bf25eb9beee6d5c7dde3"
+    },
+    {
+      "path": "data/original_results_shard0.json.gz",
+      "bytes": 188263,
+      "sha256": "c174dbea24d80ce6e716b024887c69dd48e9aff3744fceedad36b0e30e59e0fe"
+    },
+    {
+      "path": "data/original_results_shard1.json.gz",
+      "bytes": 184106,
+      "sha256": "bfc9a90be6caa695685993a64cba4608ae3cb3e49c69c9b409d8dc9daa6bcec7"
+    },
+    {
+      "path": "data/original_results_shard2.json.gz",
+      "bytes": 90123,
+      "sha256": "040ecbbb6cf2091ba71c592fbb5818dd4127cc8e82426233b3dd0cc5e575fac0"
+    },
+    {
+      "path": "data/original_results_shard3.json.gz",
+      "bytes": 9294,
+      "sha256": "26eaad2026903da1e4a54692cd30424bdc23f05d464b2932708120091370621a"
+    },
+    {
+      "path": "data/solve.cpp.gz",
+      "bytes": 4539,
+      "sha256": "7be872499f4419ae1cadfcdd9c9091f10b753db0c55e7e8ae9b960995ac08520"
+    },
+    {
+      "path": "data/solve_fixed.cpp.gz",
+      "bytes": 7498,
+      "sha256": "7ff14b3099f6daf4863af589f273eab0394e17c98964fdc8c2443fef23549d12"
+    },
+    {
+      "path": "data/verification_checks.json.gz",
+      "bytes": 594,
+      "sha256": "e9b68facf4dbca3fed5768839a0f79eb285b04cc9ba5f24e995c01954b91a2e2"
+    }
+  ]
+}
