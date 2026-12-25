@@ -16,8 +16,9 @@ Checks:
   7. continuation_audit.json.gz: exact bit-for-bit W1/W2 parity against fixed_equilibrated_prod,
      0 overlaps, confirmed crystallization at d=3 hat=1.500 and d=4 hat=1.580 (rep 1),
      and directly measured tau_q(0.5) / eq_sweeps ratios vs summary.json.
-  8. Exact agreement with summary.json across key tables and ratios.
-  9. Ten fail-closed in-memory tamper tests perturbing real observables.
+  8. Exact agreement with summary.json across key tables, ratios, withdrawn d=3/d=4 MCT fits,
+     and the arXiv:1107.4666 Table 1 d=3 conversion (phi_d=0.571 -> hat_phi_d=1.5227).
+  9. Eleven fail-closed in-memory tamper tests perturbing real observables and metadata.
 """
 
 import copy
@@ -429,6 +430,42 @@ def validate_cont(cont: dict, prod: dict, summary: dict) -> dict:
     }
 
 
+def validate_mct_withdrawals(summary: dict) -> dict:
+    mct = summary["exploratory_mct_fits"]
+    if "d=3_N384_4pt_no_1.500" in mct:
+        raise ValueError("Legacy active d=3 fit key must be replaced by withdrawn record")
+    d3 = mct.get("d=3_N384_withdrawn")
+    if not isinstance(d3, dict) or d3.get("status") != "withdrawn" or d3.get("withdrawn_estimate") is not None:
+        raise ValueError("Standalone d=3 MCT arrest fit must remain withdrawn (withdrawn_estimate=None)")
+    d4 = mct.get("d=4_N384_withdrawn")
+    if not isinstance(d4, dict) or d4.get("status") != "withdrawn":
+        raise ValueError("Standalone d=4 MCT arrest fit must remain withdrawn")
+    lit_d3 = summary["literature_benchmarks"].get("hat_phi_d_d3")
+    if not isinstance(lit_d3, dict):
+        raise ValueError("Missing literature_benchmarks.hat_phi_d_d3 (arXiv:1107.4666 Table 1)")
+    phi_ref = lit_d3["phi_d"]
+    hat_ref = lit_d3["hat_phi_d"]
+    if abs(phi_ref - 0.571) > 1e-9 or abs(phi_ref * 8.0 / 3.0 - hat_ref) > 1e-5:
+        raise ValueError(f"arXiv:1107.4666 Table 1 d=3 conversion mismatch: phi={phi_ref}, hat={hat_ref}")
+    del3 = d3["delta_vs_arXiv_1107_4666_table1"]
+    fix_hat = d3["fixed_gamma_2.2_diagnostic"]["hat_phi_d"]
+    free_hat = d3["free_fit_diagnostic"]["hat_phi_d"]
+    if abs((fix_hat - hat_ref) - del3["gamma_2.2_delta_hat_phi"]) > 1e-4:
+        raise ValueError("d=3 gamma=2.2 delta_hat_phi mismatch vs arXiv:1107.4666 Table 1")
+    if abs((free_hat - hat_ref) - del3["free_gamma_delta_hat_phi"]) > 1e-4:
+        raise ValueError("d=3 free-gamma delta_hat_phi mismatch vs arXiv:1107.4666 Table 1")
+    if abs((fix_hat * 3.0 / 8.0 - phi_ref) - del3["gamma_2.2_delta_phi"]) > 1e-4:
+        raise ValueError("d=3 gamma=2.2 delta_phi mismatch vs arXiv:1107.4666 Table 1")
+    if abs((free_hat * 3.0 / 8.0 - phi_ref) - del3["free_gamma_delta_phi"]) > 1e-4:
+        raise ValueError("d=3 free-gamma delta_phi mismatch vs arXiv:1107.4666 Table 1")
+    return {
+        "d3_lit_phi": phi_ref,
+        "d3_lit_hat": hat_ref,
+        "d3_fix_delta_hat": del3["gamma_2.2_delta_hat_phi"],
+        "d3_free_delta_hat": del3["free_gamma_delta_hat_phi"],
+    }
+
+
 def run_tamper_tests(orig, vchk, replay, prod, cont, summary) -> int:
     tests = []
 
@@ -498,6 +535,12 @@ def run_tamper_tests(orig, vchk, replay, prod, cont, summary) -> int:
                     sn["sk_over_N"] = 0.07
         validate_cont(c, prod, summary)
 
+    def t11():
+        sm = copy.deepcopy(summary)
+        sm["exploratory_mct_fits"]["d=3_N384_withdrawn"]["status"] = "active"
+        sm["exploratory_mct_fits"]["d=3_N384_withdrawn"]["withdrawn_estimate"] = 1.615
+        validate_mct_withdrawals(sm)
+
     for name, fn in [
         ("orig_cauchy_schwarz", t1),
         ("orig_acceptance_bound", t2),
@@ -509,6 +552,7 @@ def run_tamper_tests(orig, vchk, replay, prod, cont, summary) -> int:
         ("prod_msd_summary_mismatch", t8),
         ("prod_window_length_mismatch", t9),
         ("cont_crystallization_hidden", t10),
+        ("mct_d3_withdrawal_reverted", t11),
     ]:
         expect_fail(name, fn)
     return len(tests)
@@ -523,6 +567,7 @@ def main() -> int:
     rp_res = validate_replay(replay)
     pr_res = validate_prod(prod, summary)
     ct_res = validate_cont(cont, prod, summary)
+    mw_res = validate_mct_withdrawals(summary)
     n_tamper = run_tamper_tests(orig, vchk, replay, prod, cont, summary)
 
     print("PC-1877 VERIFICATION PASSED")
@@ -535,7 +580,8 @@ def main() -> int:
     print(f"prod_max_abs_dacc={pr_res['max_abs_dacc']:.6f} prod_max_abs_dZrel={pr_res['max_abs_dZrel']:.6f} prod_max_abs_dMrel={pr_res['max_abs_dMrel']:.6f}")
     print(f"relaxed_raw_D_ratio_d6_1.493_over_d3_1.435={pr_res['raw_ratio_d6_d3']:.4f}x relaxed_interp_D_ratio_at_1.435={pr_res['interp_ratio_d6_d3_1435']:.4f}x")
     print(f"cont_replicas={ct_res['n_cont']} cont_max_parity_err={ct_res['max_parity_err']:.1e} d3_1.500_q6_max={ct_res['d3_150_q6_max']:.4f} d4_1.580_r1_sk_max={ct_res['d4_158_r1_sk_max']:.4f}")
-    print(f"tamper_tests_passed={n_tamper}/10")
+    print(f"mct_withdrawn=d3,d4 d3_ref_phi={mw_res['d3_lit_phi']:.3f} d3_ref_hat={mw_res['d3_lit_hat']:.4f} d3_fix_delta_hat={mw_res['d3_fix_delta_hat']:+.4f} d3_free_delta_hat={mw_res['d3_free_delta_hat']:+.4f}")
+    print(f"tamper_tests_passed={n_tamper}/11")
     return 0
 
 

@@ -3200,27 +3200,48 @@
     }
   },
   "exploratory_mct_fits": {
-    "note": "Metastable points d=3 hat=1.500 and d=4 hat=1.580 removed from all fits. Standalone d=4 fit withdrawn (4-pt fit remains distorted by pre-asymptotic hat=1.535 where eq/tau_q_half_meas=1.56 and q_end=0.711; 3-pt relaxed fit has 0 dof for free gamma).",
-    "d=3_N384_4pt_no_1.500": {
+    "note": "Metastable points d=3 hat=1.500 and d=4 hat=1.580 removed from all fits. Both standalone d=3 and d=4 MCT arrest fits are withdrawn: d=3 overshoots arXiv:1107.4666 Table 1 (phi_d=0.571, hat_phi_d=1.523; Table 2: 4.57(6)/3=1.523(20)); d=4 overshoots all four Table II values of arXiv:2111.13749 (4-pt fit distorted by pre-asymptotic hat=1.535 where eq/tau_q_half_meas=1.56 and q_end=0.711; 3-pt relaxed fit has 0 dof for free gamma).",
+    "d=3_N384_withdrawn": {
+      "status": "withdrawn",
+      "withdrawn_estimate": null,
       "hats_used": [
         1.12,
         1.255,
         1.345,
         1.435
       ],
-      "free_fit": {
+      "reason": "Withdrawn (Revision 2, issue #7340): the 4-point d=3 MCT power-law fit (hat_phi_d=1.615, phi_d=0.6056 at gamma=2.2; hat_phi_d=1.640, phi_d=0.6150 at free gamma=2.40) lies clearly above Table 1 of arXiv:1107.4666 (phi_d=0.571, hat_phi_d=1.523; Table 2: 2^3*phi_d=4.57(6), hat_phi_d=1.523(20)), mirroring the withdrawn d=4 overshoot. Only 4 relaxed points span less than one decade in D_eff/D0 (9.18x, epsilon=(phi_d-phi)/phi_d in [0.058, 0.264]) with slightly subdiffusive b_end=0.723 at 1.435, and monodisperse crystallization above phi_f=0.494 (1.500 crystallized) blocks the asymptotic supercooled regime. No new simulations were run.",
+      "free_fit_diagnostic": {
         "hat_phi_d": 1.64,
+        "phi_d": 0.615,
         "gamma": 2.4,
         "prefactor_A": 1.0613,
         "rms_log": 0.012989,
         "n_pts": 4
       },
-      "fixed_gamma_2.2": {
+      "fixed_gamma_2.2_diagnostic": {
         "hat_phi_d": 1.615,
+        "phi_d": 0.605625,
         "gamma": 2.2,
         "prefactor_A": 1.023323,
         "rms_log": 0.01701,
         "n_pts": 4
+      },
+      "fixed_hat_phi_d_1.523_diagnostic": {
+        "hat_phi_d": 1.522667,
+        "phi_d": 0.571,
+        "gamma": 1.449985,
+        "prefactor_A": 0.761371,
+        "rms_log": 0.075001,
+        "n_pts": 4
+      },
+      "delta_vs_arXiv_1107_4666_table1": {
+        "ref_phi_d": 0.571,
+        "ref_hat_phi_d": 1.522667,
+        "gamma_2.2_delta_hat_phi": 0.092333,
+        "gamma_2.2_delta_phi": 0.034625,
+        "free_gamma_delta_hat_phi": 0.117333,
+        "free_gamma_delta_phi": 0.044
       }
     },
     "d=4_N384_withdrawn": {
@@ -3468,6 +3489,22 @@
       "value": 1.597,
       "uncertainty": 0.007,
       "source": "Charbonneau, Hu, Kundu, Morse, J. Chem. Phys. 156, 134502 (2022), arXiv:2111.13749, Table II"
+    },
+    "hat_phi_d_d3": {
+      "phi_d": 0.571,
+      "hat_phi_d": 1.522667,
+      "hat_phi_d_rounded": 1.523,
+      "source": "Charbonneau, Ikeda, Parisi, Zamponi, Phys. Rev. Lett. 107, 185702 (2011), arXiv:1107.4666, Table 1 (uncertainty on last reported digit)"
+    },
+    "table_1_arXiv_1107_4666_d3": {
+      "source_table": "Charbonneau, Ikeda, Parisi, and Zamponi, Phys. Rev. Lett. 107, 185702 (2011), arXiv:1107.4666, Table 1 and Table 2",
+      "phi_d": 0.571,
+      "hat_phi_d": 1.522667,
+      "table2_2powd_phi_d": "4.57(6)",
+      "table2_hat_phi_d": "1.523(20)",
+      "phi_K_RT_CS": 0.618,
+      "phi_GCP_RT_CS": 0.684,
+      "phi_MCT_PY": 0.516
     }
   },
   "exact_virial_constants": {

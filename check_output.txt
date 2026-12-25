@@ -8,4 +8,5 @@ prod_status relaxed=25 slow_gt_window=8 metastable_withdrawn=4
 prod_max_abs_dacc=0.012850 prod_max_abs_dZrel=0.060697 prod_max_abs_dMrel=0.145327
 relaxed_raw_D_ratio_d6_1.493_over_d3_1.435=2.6315x relaxed_interp_D_ratio_at_1.435=3.3548x
 cont_replicas=10 cont_max_parity_err=0.0e+00 d3_1.500_q6_max=0.8177 d4_1.580_r1_sk_max=0.8306
-tamper_tests_passed=10/10
+mct_withdrawn=d3,d4 d3_ref_phi=0.571 d3_ref_hat=1.5227 d3_fix_delta_hat=+0.0923 d3_free_delta_hat=+0.1173
+tamper_tests_passed=11/11
